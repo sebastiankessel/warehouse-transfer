@@ -1,19 +1,19 @@
 # mod.io images (1920x1080, PNG)
 
-Same style as Helicopter Maintenance, Line Manager Stats and Easy Platform Choices. `tools/mod_images.py` builds
-them in `src/kesso247_warehouse_transfer/_metadata/`, with Lato and the logo from `~/Development/kesso247-brand`.
+Same style as Helicopter Maintenance, Line Manager Stats and Easy Platform Choices: blue gradient, Lato, amber bar,
+the Kesso247 logo bottom-left. They are in `src/kesso247_warehouse_transfer/_metadata/`. The shots show the
+screenshot scene below, in English, with revision 25 of the window.
 
-Cards:
+| Card | Title | Shots |
+| --- | --- | --- |
+| `0.png`, `1.png` | Warehouse Transfer (cover and first gallery image, the same card) | the window with South Depot chosen |
+| `2.png` | Pick the goods and amounts | the goods list with no destination yet; the North Depot warehouse window |
+| `3.png` | Choose where it goes | South Depot on the map while picking; the picking button and the warehouse list |
+| `4.png` | See what fits, and why not | every status; the warning before a slot is replaced; the chosen warehouse and its slots |
+| `5.png` | Review, then transfer | the review; the result; both depots after the transfer |
 
-- `0.png` (cover in the mod grid) and `1.png` (first gallery image), the same card: title "Warehouse Transfer",
-  amber bar, one-line summary, a line of facts (Script Mod, asks before it moves, safe to remove), the Kesso247 logo
-  bottom-left. No screenshot yet, so the right side is empty.
-
-To add the screenshot: take the in-game shot (vanilla test game, medium font, Cmd+Shift+3), save it as
-`assets/screenshots/cover.png`, set `COVER_CROP` in the script to a 16:9 box, and run `python3 tools/mod_images.py`.
-The shot then shows as a rounded card on the right and the summary wraps narrower. Feature cards (2.png, ...) come
-with the screenshots.
-
+The script that built these cards and the source shots are in the project's shared files, not in this repo yet.
+Don't run `tools/mod_images.py` as it is: it still builds the old cover without a screenshot, over `0.png` and `1.png`.
 
 ## The screenshot scene
 
