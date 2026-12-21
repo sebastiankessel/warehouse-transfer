@@ -170,6 +170,12 @@ local function gap(w, h)
 	return builtin.TextView{ text = "", meta = { styleSheet = style{ size = { w, h }, maxSize = { w, h } } } }
 end
 
+--- Takes all the spare height of a column (the game's own class, as in its map editor). The game makes
+-- the two columns equally tall; without this the shorter one spreads the difference between its items.
+local function verticalSpacer()
+	return builtin.Component{ meta = { class = "vertical-spacer" } }
+end
+
 --- A game button. opts: primary, enabled, tooltip, width.
 local function button(label, onClick, opts)
 	opts = opts or {}
@@ -902,6 +908,9 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 		else
 			right[#right + 1] = text(wrap(tr("Choose the source first."), 40), MUTED)
 		end
+
+		left[#left + 1] = verticalSpacer()
+		right[#right + 1] = verticalSpacer()
 
 		-- footer -----------------------------------------------------------------------------------
 		local plan = rows.plan
