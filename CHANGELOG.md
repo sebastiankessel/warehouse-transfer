@@ -2,6 +2,11 @@
 
 ## v0.1.0 (not uploaded)
 
+Revision 3:
+- Fix: the game stopped at start-up with "Error while using ...window.script@ModButton".
+  The top button now has its own small script that loads the window only on the first click, and
+  the content card module is loaded only when a warehouse window draws.
+
 Revision 2:
 - Fix: the window crashed the game UI on open ("ScrollArea does not accept a Layout as content").
 - The warehouse window shows a Transfer Stock section with one button, like the game's own sections.

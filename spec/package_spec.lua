@@ -1,6 +1,6 @@
 -- Guards for the shipped folder: the rules of the TF3 manual and of Seb's other mods.
 local json = require("json")
-require("mock_game") -- ug_require, for loading window.script.lua in a strict environment
+require("mock_game") -- ug_require, for loading the scripts in a strict environment
 
 local DIR = "src/" .. MOD_ID
 local function load_json(p) return json.decode(read_file(DIR .. "/" .. p)) end
@@ -84,11 +84,12 @@ describe("files", function()
 		end
 	end)
 	it("points the res files at recipes the script exports", function()
-		local W = require(MOD_ID .. "::/warehouse_transfer/window.script.lua")
 		for _, f in ipairs({ "card.res.lua", "button.res.lua" }) do
 			local code = read_file(DIR .. "/content/warehouse_transfer/" .. f)
-			local field = code:match('window%.script@(%w+)')
-			assert.truthy(W[field], f .. " -> " .. tostring(field))
+			local script, field = code:match('warehouse_transfer/([%w_]+%.script)@(%w+)')
+			assert.truthy(script, f)
+			local M = require(MOD_ID .. "::/warehouse_transfer/" .. script .. ".lua")
+			assert.truthy(M[field], f .. " -> " .. tostring(script) .. "@" .. tostring(field))
 		end
 	end)
 end)
@@ -111,9 +112,11 @@ describe("lua", function()
 	end)
 	it("has every window text in strings.json", function()
 		local strings = load_json("strings.json").en
-		local src = read_file(DIR .. "/content/warehouse_transfer/window.script.lua")
-		for key in src:gmatch('tr%("([^"]+)"') do
-			assert.truthy(strings[key], "missing in strings.json: " .. key)
+		for _, f in ipairs({ "window.lua", "button.script.lua" }) do
+			local src = read_file(DIR .. "/content/warehouse_transfer/" .. f)
+			for key in src:gmatch('tr%("([^"]+)"') do
+				assert.truthy(strings[key], "missing in strings.json: " .. key .. " (" .. f .. ")")
+			end
 		end
 	end)
 end)

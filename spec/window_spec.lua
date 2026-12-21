@@ -21,6 +21,7 @@ end
 world()
 
 local W = require(MOD_ID .. "::/warehouse_transfer/window.script.lua")
+local B = require(MOD_ID .. "::/warehouse_transfer/button.script.lua")
 
 local function click(inst, label)
 	local b = mock.button(inst.tree, label)
@@ -31,7 +32,7 @@ local function click(inst, label)
 end
 
 local function openFromModButton()
-	local button = mock.instance(W.ModButton())
+	local button = mock.instance(B.ModButton())
 	button.render()
 	click(button, "Transfer")
 	assert.truthy(mock.windows.opened, "the window did not open")
@@ -47,8 +48,7 @@ describe("window", function()
 
 	it("exports the plugin recipes the res files name", function()
 		assert.truthy(W.Card)
-		assert.truthy(W.ModButton)
-		assert.equal(W, data())
+		assert.truthy(B.ModButton)
 	end)
 
 	it("lists only the player's warehouses as sources", function()

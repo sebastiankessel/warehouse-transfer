@@ -62,7 +62,6 @@
         "Move goods to another of your warehouses. No cost.": "Move goods to another of your warehouses. No cost.",
         "Transfer Stock to Another Warehouse": "Transfer Stock to Another Warehouse",
         "Transfer Stock": "Transfer Stock",
-        "Warehouse Transfer: move goods between your warehouses. No cost.": "Warehouse Transfer: move goods between your warehouses. No cost.",
         "The source holds none of it now.": "The source holds none of it now.",
         "{dest} takes {good} only in shared slots. The mod can't fill those.": "{dest} takes {good} only in shared slots. The mod can't fill those.",
         "{dest} has no storage for {good}.": "{dest} has no storage for {good}.",
@@ -78,6 +77,7 @@
         "The mod could not read the slot.": "The mod could not read the slot.",
         "This game gives mods no command access here.": "This game gives mods no command access here.",
         "This game doesn't give mods the stock command (api.cmd.debug is missing). Debug mode may be off.": "This game doesn't give mods the stock command (api.cmd.debug is missing). Debug mode may be off.",
-        "This game has no stock command (makeStockSetCargoAmountCmd is missing).": "This game has no stock command (makeStockSetCargoAmountCmd is missing)."
+        "This game has no stock command (makeStockSetCargoAmountCmd is missing).": "This game has no stock command (makeStockSetCargoAmountCmd is missing).",
+        "Warehouse Transfer: move goods between your warehouses. No cost.": "Warehouse Transfer: move goods between your warehouses. No cost."
     }
 }

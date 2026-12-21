@@ -2,11 +2,13 @@
     "archives": null,
     "files": [
         "warehouse_transfer/button.res.lua",
+        "warehouse_transfer/button.script.lua",
         "warehouse_transfer/card.res.lua",
         "warehouse_transfer/executor.lua",
         "warehouse_transfer/log.lua",
         "warehouse_transfer/model.lua",
         "warehouse_transfer/planner.lua",
+        "warehouse_transfer/window.lua",
         "warehouse_transfer/window.script.lua"
     ]
 }

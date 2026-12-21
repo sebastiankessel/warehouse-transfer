@@ -1,6 +1,6 @@
 # Testing Warehouse Transfer in the game
 
-Build 0.1.0, revision 2. Nobody has run this build in the game yet. It was written and tested
+Build 0.1.0, revision 3. Nobody has run this build in the game yet. It was written and tested
 offline only (47 specs with stand-ins for the engine and the GUI). Use a throwaway save.
 
 ## Setup
@@ -77,3 +77,7 @@ consoles. Tell me, and I'll change the description.
 - 2026-12-21, revision 1: the button opened the window, and the game UI reloaded with "ScrollArea does
   not accept a Layout as content". Fixed in revision 2 (the scroll areas take a Component). Seb asked
   for a section with a button like the game's "On the Map" section: done in revision 2.
+- 2026-12-21, revision 2: the game stopped at start-up: "Error while using
+  'kesso247_warehouse_transfer::/warehouse_transfer/window.script@ModButton'", with an empty error
+  message. Likely cause: loading the game's content card module while the UI starts. Revision 3 loads
+  it later and gives the top button its own script.
