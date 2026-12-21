@@ -95,7 +95,7 @@ describe("planner.plan", function()
 		local p = planner.plan(src, dst, { req(FUEL, 1000), req(OIL, 400) })
 		assert.equal("ok", p.goods[1].status)
 		assert.is_true(p.goods[1].credits[1].lock)
-		assert.equal("occupied", p.goods[2].reason)
+		assert.equal("full", p.goods[2].reason) -- its slot is taken in this transfer, by no other good before
 	end)
 
 	it("uses a single-good slot without a lock", function()
@@ -110,6 +110,43 @@ describe("planner.plan", function()
 		local g = planner.plan(src, dst, { { cargo = OIL, amount = 400, overwrite = { [0] = true } } }).goods[1]
 		assert.equal("ok", g.status)
 		assert.same({ { stockId = 0, lock = true, add = 400, wipe = { cargo = FUEL, amount = 0 } } }, g.credits)
+	end)
+
+	it("keeps a slot for its own good, whatever the order, and says no space when all of it is taken", function()
+		local function dst()
+			return S.warehouse(2, {
+				S.slot(3, { fixed = FUEL, holds = { FUEL, OIL }, capacity = 500, counts = { [FUEL] = 250 } }),
+				S.slot(5, { fixed = FUEL, holds = { FUEL, OIL }, capacity = 500, counts = { [FUEL] = 500 } }),
+			})
+		end
+		for _, order in ipairs({ { OIL, FUEL }, { FUEL, OIL } }) do
+			local requests = {}
+			for i, c in ipairs(order) do requests[i] = { cargo = c, amount = 400, overwrite = c == OIL and { [3] = true } or nil } end
+			local by = {}
+			for i, g in ipairs(planner.plan(src, dst(), requests).goods) do
+				assert.equal(order[i], g.cargo)
+				by[g.cargo] = g
+			end
+			assert.equal(250, by[FUEL].moved)
+			assert.equal("partial", by[FUEL].reason)
+			assert.equal("occupied", by[OIL].reason)
+			assert.same({}, by[OIL].wipes) -- slot 4 stays Fuel's, though it was chosen before
+			assert.equal(1, #by[OIL].overwritable)
+			assert.equal(5, by[OIL].overwritable[1].stockId)
+		end
+		local g = planner.plan(src, S.warehouse(2, {
+			S.slot(0, { fixed = FUEL, holds = { FUEL, OIL }, capacity = 500, counts = { [FUEL] = 500 } }),
+			S.slot(1, { fixed = OIL, holds = { FUEL, OIL }, capacity = 500, counts = { [OIL] = 5 } }),
+		}), { req(FUEL, 10) }).goods[1]
+		assert.equal("full", g.reason) -- one slot is Fuel's, so not every slot holds another good
+		assert.equal(1, g.overwritable[1].stockId)
+		-- a slot the player gave to one good is not offered to another, planned before it
+		local p = planner.plan(src, S.warehouse(2, {
+			S.slot(0, { fixed = TOOLS, holds = { TOOLS, FUEL, OIL }, capacity = 500, counts = { [TOOLS] = 5 } }),
+		}), { req(FUEL, 10), { cargo = OIL, amount = 10, overwrite = { [0] = true } } })
+		assert.equal("occupied", p.goods[1].reason)
+		assert.same({}, p.goods[1].overwritable)
+		assert.equal("ok", p.goods[2].status)
 	end)
 
 	it("says when the slots for the good are full", function()

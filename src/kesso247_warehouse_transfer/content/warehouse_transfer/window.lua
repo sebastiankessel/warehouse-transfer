@@ -32,7 +32,7 @@ local executor = require(MOD .. "::/warehouse_transfer/executor.lua")
 local WINDOW_ID = "kesso247-warehouse-transfer-window"
 local LEFT_W, RIGHT_W = 560, 320
 -- The window is as tall as its content. A list gets a scroll bar only when it is taller than this:
-local GOODS_H, LIST_H, SLOTS_H, REVIEW_H = 400, 186, 200, 460
+local GOODS_H, LIST_H, SLOTS_H, REVIEW_H = 400, 186, 200, 620
 local WIN_W = LEFT_W + RIGHT_W + 56 -- the content, padding and the gap between the columns
 local WRAP = 62 -- characters per line in the left column (TextViews do not wrap)
 
@@ -480,10 +480,25 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 	local progress = react.useState(0)
 	local selfRef = react.useSelfRef and react.useSelfRef() or nil
 	local steps = react.useRef and react.useRef(0) or nil
+	local sized = react.useRef and react.useRef(nil) or nil -- { view, steps }: the view measured for the log
 
 	if react.onStep and selfRef and steps then
 		react.onStep(function()
 			pending.flush()
+			pcall(function()
+				-- the height of each view once it is laid out, to tell apart empty space inside the content
+				-- and a window that stays taller than its content
+				local at = sized:get()
+				if at == nil or at.view ~= view:old() then
+					at = { view = view:old(), steps = 0 }
+					sized:set(at)
+				end
+				at.steps = at.steps + 1
+				local node = at.steps == 4 and selfRef:get() or nil
+				if node == nil then return end
+				local tl, br = node:getPosition(0, 0), node:getPosition(1, 1)
+				log.info(string.format("view %s: %.3f x %.3f of the screen", at.view, br.x - tl.x, br.y - tl.y))
+			end)
 			local step = steps:get() or 0
 			if step > 2 then return end
 			steps:set(step + 1)
@@ -616,19 +631,32 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 			list[#list + 1] = heading(title)
 			list[#list + 1] = text(tr("From {src} to {dest}.", { src = src.name, dest = dst.name }), MUTED)
 			list[#list + 1] = gap(1, 12)
-			-- what moves and what stays, side by side when there are both
+			-- what moves and what stays, side by side when there are both. Row n is as high in both
+			-- panels, and the shorter panel gets empty rows, so the panels line up.
 			local both = plan.moving > 0 and plan.problems > 0
 			local panelW = both and math.floor((WIN_W - 72) / 2) or (WIN_W - 60)
 			local panels = {}
-			local est = 5 * LINE_H
-			local tallest = 0
-			local function addPanel(children, lines)
+			local est = 12 + 3 * LINE_H + 22
+			local heights = {}
+			local function addRow(rows, cargo, line, color)
+				local value = wrap(line, both and 46 or 96)
+				local _s, breaks = value:gsub("\n", "")
+				rows[#rows + 1] = { cargo = cargo, value = value, color = color }
+				heights[#rows] = math.max(heights[#rows] or 0, ICON + 2, (breaks + 1) * LINE_H)
+			end
+			local function addPanel(title2, color, rows)
+				local children = { block({ size = { panelW - 20, LINE_H } }, text(title2, color)), gap(1, 4) }
+				for i, h in ipairs(heights) do
+					local r = rows[i]
+					children[#children + 1] = r
+						and block({ size = { panelW - 20, h } }, withIcon(r.cargo, text(r.value, r.color)))
+						or gap(panelW - 20, h)
+				end
 				if #panels > 0 then panels[#panels + 1] = gap(12, 1) end
 				panels[#panels + 1] = block({ size = { panelW, -1 }, backgroundColor = PANEL, padding = { 8, 10, 8, 10 } }, vbox(children))
-				tallest = math.max(tallest, 16 + lines * (ICON + 2))
 			end
+			local moving, staying = {}, {}
 			if plan.moving > 0 then
-				local moving = { text(tr("WILL MOVE"), GREEN), gap(1, 4) }
 				for _i, g in ipairs(plan.goods) do
 					if g.moved > 0 then
 						local name = model.cargoName(g.cargo)
@@ -636,35 +664,28 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 						if g.moved < g.requested then
 							line = line .. "  " .. tr("({moved} of {asked}: only {moved} free)", { moved = fmt(g.moved), asked = fmt(g.requested) })
 						end
-						moving[#moving + 1] = withIcon(g.cargo, text(line, g.moved < g.requested and AMBER or WHITE))
+						addRow(moving, g.cargo, line, g.moved < g.requested and AMBER or WHITE)
 					end
 				end
-				addPanel(moving, #moving)
 			end
 			if plan.problems > 0 then
-				local wont = { text(tr("WON'T MOVE"), RED), gap(1, 4) }
-				local width = both and 46 or 96
-				local wrapped = 0
-				local function stays(cargo, line)
-					local value = wrap(line, width)
-					wrapped = wrapped + select(2, value:gsub("\n", ""))
-					wont[#wont + 1] = withIcon(cargo, text(value, RED))
-				end
 				for _i, g in ipairs(plan.goods) do
 					local name = model.cargoName(g.cargo)
 					if g.status == "partial" then
-						stays(g.cargo, tr("{good}, the rest: {n} stay. No more space.", { good = name, n = fmt(g.requested - g.moved) }))
+						addRow(staying, g.cargo, tr("{good}, the rest: {n} stay. No more space.", { good = name, n = fmt(g.requested - g.moved) }), RED)
 					elseif g.status == "none" then
-						stays(g.cargo, name .. " " .. fmt(g.requested) .. ": "
-							.. tr(REASONS[g.reason] or "Does not fit.", { dest = dst.name, good = name }))
+						addRow(staying, g.cargo, name .. " " .. fmt(g.requested) .. ": "
+							.. tr(REASONS[g.reason] or "Does not fit.", { dest = dst.name, good = name }), RED)
 					end
 				end
-				addPanel(wont, #wont + wrapped)
 			end
+			if #moving > 0 then addPanel(tr("WILL MOVE"), GREEN, moving) end
+			if #staying > 0 then addPanel(tr("WON'T MOVE"), RED, staying) end
 			if #panels > 0 then
 				list[#list + 1] = hbox(panels)
 				list[#list + 1] = gap(1, 10)
-				est = est + tallest
+				est = est + 16 + LINE_H + 4 + 10
+				for _i, h in ipairs(heights) do est = est + h end
 			end
 			local changes = {}
 			for _i, g in ipairs(plan.goods) do
@@ -684,7 +705,7 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 				del[#del + 1] = text(tr("This can't be undone after the transfer."), RED)
 				list[#list + 1] = block({ size = { WIN_W - 60, -1 }, backgroundColor = PANEL, padding = { 8, 10, 8, 10 } }, vbox(del))
 				list[#list + 1] = gap(1, 10)
-				est = est + 26 + #del * (ICON + 2)
+				est = est + 16 + 10 + 8 + 2 * LINE_H + #changes * (ICON + 2)
 			end
 			if plan.moving > 0 then
 				list[#list + 1] = text(wrap(tr("Moved goods are created again at the destination. Their quality and age may not carry over."), 110), AMBER)

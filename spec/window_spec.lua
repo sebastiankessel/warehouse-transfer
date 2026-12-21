@@ -209,6 +209,40 @@ describe("window", function()
 		assert.truthy(mock.find(inst.tree, "ScrollArea"))
 	end)
 
+	it("lines up both review panels, and scrolls the review only when it is long", function()
+		mock.warehouse(500, "North Depot", {
+			{ fixed = OIL, class = "LIQUID", capacity = 500, n = { [OIL] = 400 } },
+			{ fixed = FUEL, class = "LIQUID", capacity = 500, n = { [FUEL] = 400 } },
+			{ fixed = GRAIN, class = "BULK", capacity = 1000, n = { [GRAIN] = 900 } },
+			{ fixed = 20, class = "GOODS", capacity = 500, n = { [20] = 300 } },
+			{ fixed = 21, class = "FLATBED", capacity = 500, n = { [21] = 50 } },
+		})
+		mock.warehouse(400, "South Depot", {
+			{ holds = { GRAIN, COAL }, class = "BULK", capacity = 1000 },
+			{ holds = { 20 }, class = "GOODS", capacity = 500 },
+			{ fixed = FUEL, class = "LIQUID", capacity = 500, n = { [FUEL] = 250 } },
+			{ fixed = FUEL, class = "LIQUID", capacity = 500, n = { [FUEL] = 500 } },
+		})
+		local inst = openFromModButton()
+		click(inst, "North Depot")
+		click(inst, "South Depot")
+		assert.falsy(mock.button(inst.tree, "Use slot 3"))
+		click(inst, "Use slot 4")
+		local t = mock.texts(click(inst, "Review transfer"))
+		assert.truthy(t:find("Slot 4: delete all 500 Fuel, then take Crude_oil.", 1, true), t)
+		assert.falsy(t:find("holds another good", 1, true), t)
+		assert.is_nil(mock.find(inst.tree, "ScrollArea")) -- the fixed 460 high area left empty space here
+		-- the rows of both panels: blocks as wide as a panel's inside
+		local heights = {}
+		for _, n in ipairs(mock.nodes(inst.tree)) do
+			local s = n.props.meta and n.props.meta.styleSheet
+			local size = s and s.size
+			if size and size[1] == math.floor((560 + 320 + 56 - 72) / 2) - 20 then heights[#heights + 1] = size[2] end
+		end
+		assert.truthy(#heights > 0 and #heights % 2 == 0, #heights .. " rows")
+		for i = 1, #heights / 2 do assert.equal(heights[i], heights[i + #heights / 2]) end
+	end)
+
 	it("can take back the replace before the review", function()
 		mock.warehouse(500, "Oil Field Depot", { { fixed = OIL, capacity = 2000, n = { [OIL] = 900 } } })
 		mock.warehouse(400, "Lakeside Silo", { { fixed = FUEL, holds = { FUEL, OIL }, capacity = 600, n = { [FUEL] = 120 } } })

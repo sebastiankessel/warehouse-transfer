@@ -120,3 +120,15 @@ consoles. Tell me, and I'll change the description.
 - [ ] R3. The window has no large empty area in the edit, review and result views. It stays on the
       screen when many goods are listed.
 - [ ] R4. "SLOTS IN <dest>" shows every slot with its good, amount and bar.
+
+Revision 20 in game (2026-12-21): R1 failed. Slots 4 and 6 were both offered for Crude oil, and after
+"Use slot 4" Fuel said that every slot holds another good. The review had unequal boxes and empty
+space above its buttons. Revision 21.
+
+## Revision 21 checks
+
+- [ ] S1. R1 again: only slot 6 is offered for Crude oil. Fuel: 250 of 400 fit.
+- [ ] S2. Use slot 6: Crude oil fits, and Fuel still says 250 of 400.
+- [ ] S3. Set Fuel to 0: slot 4 is offered for Crude oil as well.
+- [ ] S4. Review: Will move and Won't move are the same height, and the buttons sit right under the text.
+      `stdout.txt` has a "view confirm: W x H of the screen" line to compare with the window.

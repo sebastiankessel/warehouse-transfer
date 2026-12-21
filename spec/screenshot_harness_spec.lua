@@ -102,6 +102,8 @@ local function planned()
 	local src, dst = model.warehouse(found.north.warehouse), model.warehouse(found.south.warehouse)
 	local requests = {}
 	for _, g in ipairs(planner.sourceGoods(src).goods) do requests[#requests + 1] = { cargo = g.cargo, amount = g.amount } end
+	-- the window's order: by name
+	table.sort(requests, function(a, b) return model.cargoName(a.cargo):lower() < model.cargoName(b.cargo):lower() end)
 	local by = {}
 	for _, g in ipairs(planner.plan(src, dst, requests).goods) do by[g.cargo] = g end
 	return by, src, dst

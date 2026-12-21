@@ -111,12 +111,18 @@ end
 --     good; room = how much more would move then (only while some does not fit)
 --   wipes = { {stockId, cargo, amount} }: what the plan deletes, in the slots the player chose
 --   debits  = { {stockId, take} } on the source
+-- "occupied": every slot for the good is set to or holds another good. "full": there is a slot for it,
+-- but no room is left, also when another good of this transfer takes that slot.
 -- Reasons: "same", "not_in_source", "partial", "mixed_only", "no_storage", "occupied", "full".
 function planner.plan(src, dst, requests)
 	local result = { goods = {}, moving = 0, problems = 0 }
 	local source = planner.sourceGoods(src)
 	local claimed = {} -- destination stock ids already given to a good in this plan
 
+	-- Two passes: first every good gets the slots that are already its own, then the empty slots and
+	-- the slots to replace are given out. So a slot that a selected good moves into is never offered
+	-- to another good, whatever the order of the requests.
+	local open = {} -- the goods that need the second pass
 	for _i, req in ipairs(requests) do
 		local available = source.byCargo[req.cargo] and source.byCargo[req.cargo].amount or 0
 		local requested = math.max(0, math.min(math.floor(req.amount or 0), available))
@@ -132,18 +138,17 @@ function planner.plan(src, dst, requests)
 			elseif requested == 0 then
 				g.reason = "not_in_source"
 			else
-				local acceptsUsable, acceptsMixed, blocked = false, false, false
+				local acceptsUsable, acceptsMixed = false, false
+				local anyRoom = false -- a slot that is this good's, or that was empty: full or taken now
 				-- 1. slots that are already for this good
 				for _j, slot in ipairs(dst.slots) do
 					local k = planner.kind(slot)
 					if k == "mixed" then
 						if contains(slot.holds, cargo) then acceptsMixed = true end
 					elseif planner.slotGood(slot) == cargo then
-						acceptsUsable = true
+						acceptsUsable, anyRoom = true, true
 						local free = slot.capacity - countOf(slot, cargo)
-						if claimed[slot.stockId] then
-							blocked = true
-						elseif free > 0 and remaining > 0 then
+						if free > 0 and remaining > 0 and not claimed[slot.stockId] then
 							claimed[slot.stockId] = true
 							local add = math.min(free, remaining)
 							g.credits[#g.credits + 1] = { stockId = slot.stockId, lock = false, add = add }
@@ -151,83 +156,89 @@ function planner.plan(src, dst, requests)
 						end
 					elseif accepts(slot, cargo) then
 						acceptsUsable = true
-						-- holds another good: only usable when empty (step 2)
-						if slot.count > 0 then blocked = true end
+						if slot.count == 0 and not slot.fixed then anyRoom = true end
 					end
 				end
-				-- 2. empty slots that take this good after a lock (never one holding another good)
-				for _j, slot in ipairs(dst.slots) do
-					local k = planner.kind(slot)
-					local lockable = k == "configurable" and slot.count == 0 and contains(slot.holds, cargo)
-					if lockable then
-						if claimed[slot.stockId] then
-							blocked = true
-						elseif remaining > 0 and slot.capacity > 0 then
-							local add = math.min(slot.capacity, remaining)
-							claimed[slot.stockId] = true
-							g.credits[#g.credits + 1] = { stockId = slot.stockId, lock = true, add = add }
-							remaining = remaining - add
-						end
-					end
-				end
-
-				-- 3. slots set to (or holding) one other good: only the ones the player chose; the
-				-- others are offered while some of the good does not fit
-				local chosen = type(req.overwrite) == "table" and req.overwrite or {}
-				local offers = {}
-				for _j, slot in ipairs(dst.slots) do
-					local k = planner.kind(slot)
-					if k ~= "mixed" and planner.slotGood(slot) ~= cargo and accepts(slot, cargo)
-						and not claimed[slot.stockId] and slot.capacity > 0 and (slot.fixed or slot.count > 0) then
-						local other, n = soleOther(slot, cargo)
-						if other then
-							blocked = true
-							if chosen[slot.stockId] and remaining > 0 then
-								local add = math.min(slot.capacity, remaining)
-								claimed[slot.stockId] = true
-								g.credits[#g.credits + 1] = { stockId = slot.stockId, lock = true, add = add,
-									wipe = { cargo = other, amount = n } }
-								g.wipes[#g.wipes + 1] = { stockId = slot.stockId, cargo = other, amount = n }
-								remaining = remaining - add
-							elseif not chosen[slot.stockId] then
-								offers[#offers + 1] = { stockId = slot.stockId, cargo = other, amount = n, capacity = slot.capacity }
-							end
-						end
-					end
-				end
-				if remaining > 0 then
-					for _j, o in ipairs(offers) do
-						g.overwritable[#g.overwritable + 1] = { stockId = o.stockId, cargo = o.cargo, amount = o.amount,
-							room = math.min(o.capacity, remaining) }
-					end
-				end
-
-				g.moved = requested - remaining
-				if g.moved < requested then
-					if g.moved > 0 then g.reason = "partial"
-					elseif not acceptsUsable and acceptsMixed then g.reason = "mixed_only"
-					elseif not acceptsUsable then g.reason = "no_storage"
-					elseif blocked then g.reason = "occupied"
-					else g.reason = "full" end
-				end
-
-				-- take the moved amount out of the source slots, in their order
-				local left = g.moved
-				for _j, s in ipairs(source.byCargo[cargo].slots) do
-					if left <= 0 then break end
-					local take = math.min(s.count, left)
-					g.debits[#g.debits + 1] = { stockId = s.stockId, take = take }
-					left = left - take
-				end
+				open[#open + 1] = { g = g, req = req, remaining = remaining, acceptsUsable = acceptsUsable,
+					acceptsMixed = acceptsMixed, anyRoom = anyRoom }
 			end
-
-			if g.moved == requested and requested > 0 and g.reason == nil then g.status = "ok"
-			elseif g.moved > 0 then g.status = "partial"
-			else g.status = "none" end
-			if g.moved > 0 then result.moving = result.moving + 1 end
-			if g.status ~= "ok" then result.problems = result.problems + 1 end
 			result.goods[#result.goods + 1] = g
 		end
+	end
+
+	for _i, o in ipairs(open) do
+		local g, req, remaining, cargo = o.g, o.req, o.remaining, o.g.cargo
+		-- 2. empty slots that take this good after a lock (never one holding another good)
+		for _j, slot in ipairs(dst.slots) do
+			local k = planner.kind(slot)
+			local lockable = k == "configurable" and slot.count == 0 and contains(slot.holds, cargo)
+			if lockable and not claimed[slot.stockId] and remaining > 0 and slot.capacity > 0 then
+				local add = math.min(slot.capacity, remaining)
+				claimed[slot.stockId] = true
+				g.credits[#g.credits + 1] = { stockId = slot.stockId, lock = true, add = add }
+				remaining = remaining - add
+			end
+		end
+
+		-- 3. slots set to (or holding) one other good: only the ones the player chose; the
+		-- others are offered while some of the good does not fit
+		local chosen = type(req.overwrite) == "table" and req.overwrite or {}
+		local offers = {}
+		for _j, slot in ipairs(dst.slots) do
+			local k = planner.kind(slot)
+			if k ~= "mixed" and planner.slotGood(slot) ~= cargo and accepts(slot, cargo)
+				and not claimed[slot.stockId] and slot.capacity > 0 and (slot.fixed or slot.count > 0) then
+				local other, n = soleOther(slot, cargo)
+				if other then
+					if chosen[slot.stockId] and remaining > 0 then
+						local add = math.min(slot.capacity, remaining)
+						claimed[slot.stockId] = true
+						g.credits[#g.credits + 1] = { stockId = slot.stockId, lock = true, add = add,
+							wipe = { cargo = other, amount = n } }
+						g.wipes[#g.wipes + 1] = { stockId = slot.stockId, cargo = other, amount = n }
+						remaining = remaining - add
+					elseif not chosen[slot.stockId] then
+						offers[#offers + 1] = { stockId = slot.stockId, cargo = other, amount = n, capacity = slot.capacity }
+					end
+				end
+			end
+		end
+		if remaining > 0 then
+			for _j, offer in ipairs(offers) do
+				g.overwritable[#g.overwritable + 1] = { stockId = offer.stockId, cargo = offer.cargo,
+					amount = offer.amount, room = math.min(offer.capacity, remaining) }
+			end
+		end
+
+		g.moved = g.requested - remaining
+		if g.moved < g.requested then
+			if g.moved > 0 then g.reason = "partial"
+			elseif not o.acceptsUsable and o.acceptsMixed then g.reason = "mixed_only"
+			elseif not o.acceptsUsable then g.reason = "no_storage"
+			elseif o.anyRoom then g.reason = "full"
+			else g.reason = "occupied" end
+		end
+
+		-- take the moved amount out of the source slots, in their order
+		local left = g.moved
+		for _j, s in ipairs(source.byCargo[cargo].slots) do
+			if left <= 0 then break end
+			local take = math.min(s.count, left)
+			g.debits[#g.debits + 1] = { stockId = s.stockId, take = take }
+			left = left - take
+		end
+	end
+
+	for _i, g in ipairs(result.goods) do
+		-- a good planned later can have been given a slot that was offered here
+		for j = #g.overwritable, 1, -1 do
+			if claimed[g.overwritable[j].stockId] then table.remove(g.overwritable, j) end
+		end
+		if g.moved == g.requested and g.requested > 0 and g.reason == nil then g.status = "ok"
+		elseif g.moved > 0 then g.status = "partial"
+		else g.status = "none" end
+		if g.moved > 0 then result.moving = result.moving + 1 end
+		if g.status ~= "ok" then result.problems = result.problems + 1 end
 	end
 	return result
 end

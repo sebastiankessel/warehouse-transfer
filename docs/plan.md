@@ -101,7 +101,8 @@ amounts and the destination. The transfer is free. The mod does not move goods t
 
 ## 5. Transfer algorithm
 
-For each selected good, in the order of the list:
+For each selected good, in the order of the list. Step 2a runs for all goods first, then 2b and 2c,
+so a slot that a selected good moves into is not offered to another good:
 
 1. Read the source slots that hold the good (non-mixed slots only). Add their amounts.
 2. Find destination slots in this order:
@@ -137,7 +138,7 @@ When the player confirms:
 | No non-mixed slot accepts the good | "<Destination> has no storage for <good>." |
 | Only mixed slots accept it | "<Destination> takes <good> only in shared slots. The mod can't fill those." |
 | All slots for the good hold other goods | "Every slot for <good> in <dest> holds another good." Then an offer: "Replace and delete". |
-| Slots are full | "No free space for <good>." |
+| There is a slot for the good, but it is full or taken in this transfer | "No free space for <good>." |
 | Partial fit | "Only <free> of <requested> fit: not enough space." |
 | Source holds good in a mixed slot | "<n> <good> sit in a shared slot. The mod can't move goods from shared slots." |
 | Same warehouse | "Choose a different warehouse." |
