@@ -283,3 +283,15 @@ describe("executor.run counters", function()
 		assert.equal(0, #logs)
 	end)
 end)
+
+describe("executor.counterEntries", function()
+	it("starts a total that has no entries at 0, so the chart shows the first move", function()
+		local have = { itemsUnloaded = 3 }
+		local e = executor.counterEntries("itemsUnloaded", 1, 64, function(name) return have[name] or 0 end)
+		assert.same({ { "itemsUnloaded", 64, true }, { "itemsUnloaded1", 0, false }, { "itemsUnloaded1", 64, true } }, e)
+	end)
+
+	it("writes only the amounts when it can't tell", function()
+		assert.same({ { "itemsLoaded", 5, true }, { "itemsLoaded9", 5, true } }, executor.counterEntries("itemsLoaded", 9, 5))
+	end)
+end)

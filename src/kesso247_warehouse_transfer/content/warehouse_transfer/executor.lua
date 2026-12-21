@@ -16,12 +16,17 @@
 --   deps.fixed(stockList, stockId) -> cargo id or nil
 --   deps.balance() -> money or nil
 --   deps.makeLogEntry(entity, entries) -> cmd or nil         (api.cmd.makeJournalLogEntryCmd, optional)
+--   deps.logEntries(entity, name) -> number of entries of a logbook entry (optional, 0 if none)
 --
 -- Counters: the warehouse window's Statistics chart reads the warehouse's logbook entries
 -- "itemsUnloaded" (Incoming) and "itemsLoaded" (Outgoing), each kept as a running total plus one entry
 -- per good ("itemsUnloaded<cargo id>"), seen in game in revision 11. The stock command skips them, so
 -- after each good that moved, the mod adds the amount: Outgoing at the source, Incoming at the
 -- destination. A counter that can't be written is logged and doesn't undo the move.
+-- The chart shows how much a running total grew, so a total needs two entries before it shows
+-- anything: the game starts each one at 0 (seen in game: itemsLoaded=10 with 2 entries, per year 10).
+-- Revision 12 started new totals at the moved amount (64 with 1 entry, per year 0), so the chart
+-- showed nothing. A total that has no entries yet now gets a 0 first.
 local log = require("kesso247_warehouse_transfer::/warehouse_transfer/log.lua")
 
 local executor = {}
@@ -55,6 +60,15 @@ function executor.gameDeps()
 		makeLogEntry = (api.cmd.makeJournalLogEntryCmd ~= nil) and function(entity, entries)
 			return api.cmd.makeJournalLogEntryCmd(entity, entries)
 		end or nil,
+		logEntries = function(entity, name)
+			local ok, n = pcall(function()
+				local book = api.engine.getComponent(entity, api.type.ComponentType.LOG_BOOK)
+				local entry = book and book.name2log and book.name2log[name]
+				if entry == nil then return 0 end
+				return #entry.values
+			end)
+			return ok and type(n) == "number" and n or 0
+		end,
 	}
 end
 
@@ -252,8 +266,14 @@ end
 
 --- The logbook entries one move adds to: `prefix` is "itemsLoaded" or "itemsUnloaded". Each entry is
 -- { name, value, incremental }; incremental true adds the value to the running total.
-function executor.counterEntries(prefix, cargo, amount)
-	return { { prefix, amount, true }, { prefix .. tostring(cargo), amount, true } }
+-- `entriesOf(name)` gives how many entries a total has already; a total with none gets a 0 first.
+function executor.counterEntries(prefix, cargo, amount, entriesOf)
+	local out = {}
+	for _i, name in ipairs({ prefix, prefix .. tostring(cargo) }) do
+		if entriesOf and entriesOf(name) == 0 then out[#out + 1] = { name, 0, false } end
+		out[#out + 1] = { name, amount, true }
+	end
+	return out
 end
 
 --- Adds a moved good to the counters of both warehouses; `done()` when both answered.
@@ -267,10 +287,15 @@ local function addCounters(deps, src, dst, result, done)
 	local steps = {}
 	for _i, side in ipairs(sides) do
 		steps[#steps + 1] = function(nextStep)
-			local entries = executor.counterEntries(side[3], result.cargo, result.moved)
+			local entriesOf = deps.logEntries and function(name) return deps.logEntries(side[2], name) end or nil
+			local entries = executor.counterEntries(side[3], result.cargo, result.moved, entriesOf)
+			local started = {}
+			for _j, e in ipairs(entries) do if e[3] == false then started[#started + 1] = e[1] end end
 			send(deps, function() return deps.makeLogEntry(side[2], entries) end, function(ok, problem)
-				log.info(string.format("counter %s (entity %s): %s +%d for cargo %s%s", side[1], tostring(side[2]),
-					side[3], result.moved, tostring(result.cargo), ok and "" or (" failed: " .. tostring(problem))))
+				log.info(string.format("counter %s (entity %s): %s +%d for cargo %s%s%s", side[1], tostring(side[2]),
+					side[3], result.moved, tostring(result.cargo),
+					#started > 0 and (", started at 0: " .. table.concat(started, " ")) or "",
+					ok and "" or (" failed: " .. tostring(problem))))
 				result.counters[side[1]] = ok
 				nextStep(true)
 			end)
