@@ -40,9 +40,28 @@ describe("modinfo.json", function()
 			assert.falsy(e.summary:find("\n"), lang .. " summary has a line break")
 			assert.falsy(e.description:find("\n"), lang .. " description has a line break")
 			assert.truthy(e.description:sub(-17) == "<p>----------</p>", lang .. " description lacks the divider")
-			assert.falsy(e.description:find("#description", 1, true), lang .. " links end in #description")
 			for href in e.description:gmatch('href="([^"]+)"') do
 				assert.truthy(href:match("^https://"), lang .. " link " .. href)
+				assert.falsy(href:find("#", 1, true), lang .. " link has an anchor: " .. href)
+			end
+		end
+	end)
+	it("has the version of the name as the newest changelog entry, in every language and in CHANGELOG.md", function()
+		local headings = { en = "CHANGELOG", es = "REGISTRO DE CAMBIOS", de = "ÄNDERUNGEN", zh_CN = "更新日志" }
+		local version = info.name:match("%((v%d+%.%d+%.%d+)%)$")
+		for lang, e in pairs(entries) do
+			assert.truthy(e.name:find("(" .. version .. ")", 1, true), lang .. " has another version")
+			local newest = "<h4>" .. headings[lang] .. "</h4><p><strong>" .. version .. "</strong></p><ul>"
+			assert.truthy(e.description:find(newest, 1, true), lang .. " changelog lacks " .. version)
+		end
+		assert.equal(version, read_file("CHANGELOG.md"):match("\n## (v[%d%.]+)"))
+	end)
+	it("has spaces around parentheses in the texts", function()
+		for lang, e in pairs(entries) do
+			local plain = e.description:gsub("<[^>]*>", " ")
+			for _, s in ipairs({ e.name, e.summary, plain }) do
+				assert.falsy(s:find("[^%s]%("), lang .. ": no space before (")
+				assert.falsy(s:find("%)[^%s%.,;:!%?]"), lang .. ": no space after )")
 			end
 		end
 	end)

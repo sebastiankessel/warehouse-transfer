@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.0.0 (revision 27)
+
+- First release.
+- Move goods from one of your warehouses to another, at no cost.
+- Every good shows if it fits, fits only in part, or why it doesn't fit.
+- Move only sets the amount to what fits.
+- Replace a slot that holds another good, after a clear warning.
+- Choose the destination from the list or on the map.
+- Review everything before it moves.
+- The warehouse statistics count the transferred goods.
+- In all the game's languages.
+
 ## v0.1.0 (not uploaded)
 
 Revision 10:
