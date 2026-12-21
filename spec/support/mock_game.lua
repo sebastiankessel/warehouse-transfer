@@ -107,6 +107,10 @@ local builtin = setmetatable({ type = {
 	return function(props)
 		props = props or {}
 		-- the game's rule, seen in game: "ScrollArea does not accept a Layout as content"
+		if kind == "Component" and props.layout ~= nil and (type(props.layout) ~= "table"
+			or (props.layout.kind ~= "BoxLayout" and props.layout.kind ~= "TableLayout")) then
+			error("Item of Component must be a layout", 2)
+		end
 		if kind == "ScrollArea" and type(props.content) == "table"
 			and (props.content.kind == "BoxLayout" or props.content.kind == "TableLayout") then
 			error("ScrollArea does not accept a Layout as content", 2)
@@ -163,6 +167,9 @@ mock.GAME = {
 		}
 	end },
 	["::/gui/entity_window/warehouse/warehouse_eow.script.tl"] = { WarehouseEowExtensionPoint = "::WarehouseEowExtensionPoint" },
+	["::/gui/main/cargo_react_util.tl"] = {
+		makeCargoIcon = function(cargo, class) return { kind = "ImageView", props = { cargo = cargo, meta = { class = class } } } end,
+	},
 	["::/gui/main/content_card.tl"] = {
 		ContentCard = function(props) return { kind = "ContentCard", props = props } end,
 		makeRecipeAndParam = function(recipe, param) return { recipe = recipe, param = param } end,

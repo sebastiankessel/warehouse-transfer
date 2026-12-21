@@ -1,6 +1,6 @@
 # Testing Warehouse Transfer in the game
 
-Build 0.1.0, revision 5. Nobody has run this build in the game yet. It was written and tested
+Build 0.1.0, revision 6. Nobody has run this build in the game yet. It was written and tested
 offline only (47 specs with stand-ins for the engine and the GUI). Use a throwaway save.
 
 ## Setup
@@ -87,3 +87,6 @@ consoles. Tell me, and I'll change the description.
   links, layout looked poor. All addressed in revision 4; the grain cause is not known yet (the new
   log lines show the numbers).
 - 2026-12-21, revision 4: "Recipe child must be a layout" on open. Fixed in revision 5.
+- 2026-12-21, revision 5: the window looked better. Map pick worked; Review transfer then crashed with
+  "Item of Component must be a layout". Review transfer ran past the window's right edge. Seb asked
+  for cargo icons and for no way to change the source. All in revision 6.

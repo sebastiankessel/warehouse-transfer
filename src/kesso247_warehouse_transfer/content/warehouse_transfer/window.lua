@@ -171,7 +171,7 @@ local function button(label, onClick, opts)
 	opts = opts or {}
 	local meta = { class = opts.primary and "primary" or "secondary", enabled = opts.enabled ~= false, tooltip = opts.tooltip }
 	if opts.width then meta.styleSheet = style{ size = { opts.width, -1 }, maxSize = { opts.width, -1 } } end
-	return builtin.Button{
+	local node = builtin.Button{
 		meta = meta,
 		content = builtin.TextView{ meta = { class = "font-scale-body" }, text = label },
 		onClick = function()
@@ -179,6 +179,7 @@ local function button(label, onClick, opts)
 			if not ok then log.info("button '" .. tostring(label) .. "' failed: " .. tostring(err)) end
 		end,
 	}
+	return node, opts.width or 120
 end
 
 local function scroll(content, w, h)
@@ -186,22 +187,45 @@ local function scroll(content, w, h)
 		meta = { styleSheet = style{ size = { w, h }, maxSize = { w, h } } },
 		horizontalPolicy = builtin.type.ScrollBarPolicy.AlwaysOff,
 		verticalPolicy = builtin.type.ScrollBarPolicy.AsNeededButAlwaysReserveSpace,
-		-- a ScrollArea takes a Component, not a layout ("ScrollArea does not accept a Layout as content")
-		content = builtin.Component{ layout = content },
+		-- a ScrollArea takes a Component, not a layout ("ScrollArea does not accept a Layout as content"),
+		-- and a Component takes a layout, not a Component ("Item of Component must be a layout")
+		content = builtin.Component{ layout = vbox({ content }) },
 	}
 end
 
 local function heading(value) return text(value, AMBER) end
 
---- A row of buttons on the right of a bar of width `width`, with `leftWidth` for what comes first.
+local BUTTON_GAP = 8
+local BUTTON_SLACK = 12 -- the game's button frame is a little wider than its size
+
+--- A bar of width `width`: `left` in `leftWidth`, then buttons pressed to the right edge.
+-- `buttons` = { {node, width}, ... } (button() returns both).
 local function bar(width, left, leftWidth, buttons)
-	local children = { block({ size = { leftWidth, -1 } }, left) }
-	children[#children + 1] = gap(math.max(0, width - leftWidth - 150 * #buttons), 1)
+	local used = leftWidth
+	for i, b in ipairs(buttons) do used = used + b[2] + BUTTON_SLACK + (i > 1 and BUTTON_GAP or 0) end
+	local children = { block({ size = { leftWidth, -1 } }, left), gap(math.max(0, width - used), 1) }
 	for i, b in ipairs(buttons) do
-		if i > 1 then children[#children + 1] = gap(8, 1) end
-		children[#children + 1] = b
+		if i > 1 then children[#children + 1] = gap(BUTTON_GAP, 1) end
+		children[#children + 1] = b[1]
 	end
 	return hbox(children)
+end
+
+--- The game's icon for a good, in a fixed square, or an empty square.
+local ICON = 26
+local function cargoIcon(cargo)
+	local ok, node = pcall(function()
+		local cargoUtil = optional("::/gui/main/cargo_react_util.tl")
+		if cargoUtil == nil or cargoUtil.makeCargoIcon == nil then return nil end
+		return cargoUtil.makeCargoIcon(cargo, "kesso247-wt-icon", nil, true)
+	end)
+	if ok and node then return block({ size = { ICON, ICON } }, node) end
+	return gap(ICON, ICON)
+end
+
+--- An icon and a text on one line.
+local function withIcon(cargo, child)
+	return hbox({ cargoIcon(cargo), gap(8, 1), child })
 end
 
 -- the window ----------------------------------------------------------------------------------------
@@ -421,9 +445,9 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 				list[#list + 1] = gap(1, 4)
 				if r.ok then
 					movedGoods = movedGoods + 1
-					list[#list + 1] = text(tr("{good}: moved {n}.", { good = name, n = fmt(r.moved) }), GREEN)
+					list[#list + 1] = withIcon(r.cargo, text(tr("{good}: moved {n}.", { good = name, n = fmt(r.moved) }), GREEN))
 				else
-					list[#list + 1] = text(wrap(tr("{good}: not moved. {why}", { good = name, why = problemText(r.problem) }), 110), RED)
+					list[#list + 1] = withIcon(r.cargo, text(wrap(tr("{good}: not moved. {why}", { good = name, why = problemText(r.problem) }), 104), RED))
 					for _j, u in ipairs(r.undoFailed or {}) do
 						local where = u.side == "source" and (src and src.name or "?") or (dst and dst.name or "?")
 						list[#list + 1] = text(wrap(tr("Could not undo: slot {slot} of {where} should hold {n} {good}.",
@@ -450,10 +474,10 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 			local buttons = {}
 			if not working then
 				buttons = {
-					button(tr("New transfer"), function()
+					{ button(tr("New transfer"), function()
 						amounts:set({}); confirmed:set(nil); outcome:set(nil); note:set(nil); view:set("edit")
-					end, { width = 140 }),
-					button(tr("Done"), closeWindow, { primary = true, width = 140 }),
+					end, { width = 140 }) },
+					{ button(tr("Done"), closeWindow, { primary = true, width = 140 }) },
 				}
 			end
 			return frame({
@@ -485,7 +509,7 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 						if g.moved < g.requested then
 							line = line .. "  " .. tr("({moved} of {asked}: only {moved} free)", { moved = fmt(g.moved), asked = fmt(g.requested) })
 						end
-						moving[#moving + 1] = text(line, g.moved < g.requested and AMBER or WHITE)
+						moving[#moving + 1] = withIcon(g.cargo, text(line, g.moved < g.requested and AMBER or WHITE))
 					end
 				end
 				list[#list + 1] = block({ size = { WIN_W - 60, -1 }, backgroundColor = PANEL, padding = { 8, 10, 8, 10 } }, vbox(moving))
@@ -496,10 +520,10 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 				for _i, g in ipairs(plan.goods) do
 					local name = model.cargoName(g.cargo)
 					if g.status == "partial" then
-						wont[#wont + 1] = text(tr("{good}, the rest: {n} stay. No more space.", { good = name, n = fmt(g.requested - g.moved) }), RED)
+						wont[#wont + 1] = withIcon(g.cargo, text(tr("{good}, the rest: {n} stay. No more space.", { good = name, n = fmt(g.requested - g.moved) }), RED))
 					elseif g.status == "none" then
-						wont[#wont + 1] = text(wrap(name .. " " .. fmt(g.requested) .. ": "
-							.. tr(REASONS[g.reason] or "Does not fit.", { dest = dst.name, good = name }), 100), RED)
+						wont[#wont + 1] = withIcon(g.cargo, text(wrap(name .. " " .. fmt(g.requested) .. ": "
+							.. tr(REASONS[g.reason] or "Does not fit.", { dest = dst.name, good = name }), 96), RED))
 					end
 				end
 				list[#list + 1] = block({ size = { WIN_W - 60, -1 }, backgroundColor = PANEL, padding = { 8, 10, 8, 10 } }, vbox(wont))
@@ -510,9 +534,9 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 			end
 			for _i, b in ipairs(banner()) do list[#list + 1] = b end
 
-			local buttons = { button(tr("Back"), function() note:set(nil); view:set("edit") end, { width = 140 }) }
+			local buttons = { { button(tr("Back"), function() note:set(nil); view:set("edit") end, { width = 140 }) } }
 			if plan.moving > 0 then
-				buttons[#buttons + 1] = button(allOk and tr("Transfer") or tr("Transfer what fits"), function()
+				buttons[#buttons + 1] = { button(allOk and tr("Transfer") or tr("Transfer what fits"), function()
 					-- read everything again: the game kept running
 					local src2, dst2 = model.warehouse(src.entity), model.warehouse(dst.entity)
 					local fresh = planner.plan(src2, dst2, c.requests)
@@ -540,7 +564,7 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 						outcome:set(summary)
 						view:set("result")
 					end)
-				end, { enabled = commandProblem == nil, primary = true, width = 180 })
+				end, { enabled = commandProblem == nil, primary = true, width = 180 }) }
 			end
 			return frame({
 				scroll(block({ padding = { 6, 6, 6, 6 } }, vbox(list)), WIN_W - 32, BODY_H + 20),
@@ -584,10 +608,7 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 				amounts:set(copy)
 			end
 
-			left[#left + 1] = hbox({
-				block({ size = { LEFT_W - 150, -1 } }, vbox({ text(tr("FROM"), AMBER), text(src.name) })),
-				button(tr("Change"), function() source:set(nil); dest:set(nil); amounts:set({}) end, { width = 130 }),
-			})
+			left[#left + 1] = vbox({ text(tr("FROM"), AMBER), text(src.name) })
 			left[#left + 1] = gap(1, 10)
 			left[#left + 1] = hbox({
 				block({ size = { LEFT_W - 300, -1 } }, heading(tr("GOODS TO MOVE"))),
@@ -609,7 +630,7 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 				local value = amountOf(g, current)
 				local row = {
 					hbox({
-						block({ size = { 190, -1 } }, vbox({ text(model.cargoName(cargo)), text(tr("{n} in stock", { n = fmt(g.amount) }), MUTED) })),
+						block({ size = { 190, -1 } }, withIcon(cargo, vbox({ text(model.cargoName(cargo)), text(tr("{n} in stock", { n = fmt(g.amount) }), MUTED) }))),
 						block({ size = { 130, 36 } }, builtin.TextInputField{
 							meta = { tooltip = tr("Amount to move") },
 							value = tostring(value),
@@ -658,7 +679,7 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 		local right = { heading(tr("TO")), gap(1, 6) }
 		if src ~= nil then
 			right[#right + 1] = button(picking:old() == "dest" and tr("Picking: click a warehouse (click here to stop)") or tr("Pick on map"),
-				function() picking:set(picking:old() == "dest" and nil or "dest"); note:set(nil) end, { width = RIGHT_W })
+				function() picking:set(picking:old() == "dest" and nil or "dest"); note:set(nil) end, { width = RIGHT_W - 12 })
 			right[#right + 1] = gap(1, 8)
 		end
 		right[#right + 1] = block({ size = { RIGHT_W, 36 } }, builtin.TextInputField{
@@ -700,14 +721,14 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 		end
 		local canReview = commandProblem == nil and plan ~= nil and #plan.goods > 0
 		local footer = bar(WIN_W - 32, text(summaryText, MUTED), 420, {
-			button(tr("Cancel"), closeWindow, { width = 140 }),
-			button(tr("Review transfer"), function()
+			{ button(tr("Cancel"), closeWindow, { width = 140 }) },
+			{ button(tr("Review transfer"), function()
 				confirmed:set({ plan = plan, requests = rows.requests })
 				picking:set(nil)
 				note:set(nil)
 				view:set("confirm")
 			end, { enabled = canReview, primary = true, width = 180,
-				tooltip = (not canReview and commandProblem) and tr(COMMAND_PROBLEMS[commandProblem] or commandProblem) or nil }),
+				tooltip = (not canReview and commandProblem) and tr(COMMAND_PROBLEMS[commandProblem] or commandProblem) or nil }) },
 		})
 
 		local body = {

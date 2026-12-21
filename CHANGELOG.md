@@ -2,6 +2,12 @@
 
 ## v0.1.0 (not uploaded)
 
+Revision 6:
+- Fix: Review transfer dropped the game UI ("Item of Component must be a layout").
+- Each good shows the game's cargo icon next to its name (also in review and result).
+- The source can't be changed in the window.
+- The footer buttons stay inside the window.
+
 Revision 5:
 - Fix: revision 4's window dropped the game UI ("Recipe child must be a layout"). The spec mock now
   enforces that rule too.
