@@ -358,3 +358,139 @@ describe("executor holds a new total's first amount while the game is paused", f
 		assert.equal(0, pending.count())
 	end)
 end)
+
+describe("executor gives a new total's 0 start the previous period's time", function()
+	local pending = require("kesso247_warehouse_transfer::/warehouse_transfer/pending.lua")
+	local counters = require("kesso247_warehouse_transfer::/warehouse_transfer/counters.lua")
+
+	--- opts.takes: the fake game keeps the time a command carries; opts.startTime: what deps.startTime gives.
+	local function setup(opts)
+		local src = S.warehouse(1, { S.slot(0, { fixed = GRAIN, counts = { [GRAIN] = 120 } }) })
+		local dst = S.warehouse(2, { S.slot(0, { fixed = GRAIN, capacity = 200, counts = { [GRAIN] = 30 } }) })
+		local store = { [1] = { [0] = { fixed = GRAIN, n = { [GRAIN] = 120 } } }, [2] = { [0] = { fixed = GRAIN, n = { [GRAIN] = 30 } } } }
+		local logs = {}
+		local deps = fakeGame(store, { logs = logs })
+		local book = {} -- entity -> name -> times
+		function deps.makeLogEntry(entity, entries) return { kind = "log", entity = entity, entries = entries } end
+		local send = deps.send
+		function deps.send(cmd, cb)
+			if cmd.kind == "log" then
+				book[cmd.entity] = book[cmd.entity] or {}
+				for _i, e in ipairs(cmd.entries) do
+					local t = (opts.takes and cmd.time) or 1000
+					book[cmd.entity][e[1]] = book[cmd.entity][e[1]] or {}
+					table.insert(book[cmd.entity][e[1]], t)
+				end
+			end
+			send(cmd, cb)
+		end
+		function deps.logEntries() return 0 end
+		local clock = opts.clock or { t = 1000 }
+		function deps.gameTime() return clock.t end
+		function deps.logTimes(entity, name) return book[entity] and book[entity][name] end
+		deps.hold = pending.add
+		deps.describeCommand = counters.describeCommand
+		deps.setTime = opts.setTime or counters.setTime
+		deps.startTime = function() return opts.startTime end
+		deps.dumps = {}
+		function deps.dump(label) deps.dumps[#deps.dumps + 1] = label end
+		return src, dst, deps, logs
+	end
+
+	before_each(function() pending.items = {}; LOG = {} end)
+
+	local function logged(text)
+		for _i, l in ipairs(LOG) do if l:find(text, 1, true) then return true end end
+		return false
+	end
+
+	it("sets the time, and writes the amount at once when the logbook shows that time", function()
+		local src, dst, deps, logs = setup({ takes = true, startTime = 400 })
+		local r = run(planner.plan(src, dst, { { cargo = GRAIN, amount = 70 } }), src, dst, deps).results[1]
+		assert.is_true(r.ok)
+		assert.equal(400, logs[1].time)
+		assert.equal(400, logs[2].time)
+		assert.is_nil(logs[3].time) -- the amounts carry no time of their own
+		assert.falsy(r.held)
+		assert.equal(4, #logs)
+		assert.equal(1, pending.count()) -- only the later logbook dump
+		assert.is_true(logged("counter start time set to 400 (time)"))
+		assert.is_true(logged("the game took the time"))
+		assert.is_true(logged("counter command start (entity 1): type table"))
+		assert.is_true(logged("counter command amount (entity 2): type table"))
+		assert.same({}, deps.dumps)
+		pending.flush(function() return 1200 end)
+		assert.same({ "later source", "later destination" }, deps.dumps)
+	end)
+
+	it("holds the amount as before when the game ignores the time", function()
+		local src, dst, deps, logs = setup({ takes = false, startTime = 400 })
+		local r = run(planner.plan(src, dst, { { cargo = GRAIN, amount = 70 } }), src, dst, deps).results[1]
+		assert.is_true(r.ok)
+		assert.is_true(r.held)
+		assert.equal(2, #logs)
+		assert.is_true(logged("the game did not take the time"))
+		pending.flush(function() return 1200 end)
+		assert.equal(4, #logs)
+	end)
+
+	it("holds the amount when the time can't be set, and when the period is unknown", function()
+		for _i, opts in ipairs({ { startTime = 400, setTime = function() return nil, "read only" end }, { startTime = nil } }) do
+			pending.items = {}
+			LOG = {}
+			local src, dst, deps, logs = setup(opts)
+			local r = run(planner.plan(src, dst, { { cargo = GRAIN, amount = 70 } }), src, dst, deps).results[1]
+			assert.is_true(r.held)
+			assert.is_nil(logs[1].time)
+			assert.equal(2, #logs)
+		end
+		assert.is_false(logged("counter start time set"))
+	end)
+
+	it("writes both logbooks again a little after the held amounts went out", function()
+		local clock = { t = 1000 }
+		local src, dst, deps = setup({ takes = false, startTime = nil, clock = clock })
+		run(planner.plan(src, dst, { { cargo = GRAIN, amount = 70 } }), src, dst, deps)
+		assert.same({}, deps.dumps)
+		clock.t = 1200
+		pending.flush(deps.gameTime) -- the held amounts go out
+		assert.same({}, deps.dumps)
+		pending.flush(deps.gameTime) -- same time: not yet
+		assert.same({}, deps.dumps)
+		clock.t = 1400
+		pending.flush(deps.gameTime)
+		assert.same({ "later source", "later destination" }, deps.dumps)
+		assert.equal(0, pending.count())
+	end)
+
+	it("keeps the move when the counter start fails", function()
+		local src, dst, deps = setup({ startTime = 400, setTime = function() error("boom") end })
+		local r = run(planner.plan(src, dst, { { cargo = GRAIN, amount = 70 } }), src, dst, deps).results[1]
+		assert.is_true(r.ok)
+		assert.equal(70, r.moved)
+	end)
+end)
+
+describe("executor reads a slot again when the first read is off", function()
+	it("logs a second read and the whole slot before it sets again", function()
+		LOG = {}
+		local src = S.warehouse(1, { S.slot(0, { fixed = GRAIN, counts = { [GRAIN] = 120 } }) })
+		local dst = S.warehouse(2, { S.slot(0, { fixed = GRAIN, capacity = 200, counts = { [GRAIN] = 67 } }) })
+		local store = { [1] = { [0] = { fixed = GRAIN, n = { [GRAIN] = 120 } } }, [2] = { [0] = { fixed = GRAIN, n = { [GRAIN] = 67 } } } }
+		local deps = fakeGame(store)
+		local count = deps.count
+		local first = true
+		function deps.count(sl, sid, cargo)
+			local n = count(sl, sid, cargo)
+			if sl == 2 and n == 131 and first then first = false return 198 end
+			return n
+		end
+		local r = run(planner.plan(src, dst, { { cargo = GRAIN, amount = 64 } }), src, dst, deps).results[1]
+		assert.is_true(r.ok)
+		local found = false
+		for _i, l in ipairs(LOG) do
+			if l:find("credit cargo 1 slot 0: read again 131, whole slot 131", 1, true) then found = true end
+		end
+		assert.is_true(found)
+	end)
+end)
