@@ -19,10 +19,15 @@ local function fakeGame(store, opts)
 		return { kind = "lock", sl = sl, sid = sid, cargo = cargo }
 	end
 	function deps.send(cmd, callback)
-		calls[cmd.kind] = calls[cmd.kind] + 1
+		calls[cmd.kind] = (calls[cmd.kind] or 0) + 1
 		local n = calls[cmd.kind]
 		sent[#sent + 1] = cmd
 		if opts.refuse and opts.refuse(cmd.kind, n) then callback(false) return end
+		if cmd.kind == "log" then
+			if opts.logs then opts.logs[#opts.logs + 1] = cmd end
+			callback(not (opts.refuse and opts.refuse("log", n)))
+			return
+		end
 		if not (opts.noEffect and opts.noEffect(cmd.kind, n)) then
 			local slot = store[cmd.sl][cmd.sid]
 			if cmd.kind == "lock" then
@@ -231,5 +236,50 @@ describe("executor.run", function()
 		api = { cmd = { debug = { makeStockSetCargoAmountCmd = function() end } } } -- luacheck: ignore 121
 		assert.is_nil(executor.commandProblem())
 		api = saved -- luacheck: ignore 121
+	end)
+end)
+
+describe("executor.run counters", function()
+	local src, dst, store
+	before_each(function()
+		src = S.warehouse(1, { S.slot(0, { fixed = GRAIN, counts = { [GRAIN] = 120 } }) })
+		dst = S.warehouse(2, { S.slot(0, { fixed = GRAIN, capacity = 200, counts = { [GRAIN] = 30 } }) })
+		store = { [1] = { [0] = { fixed = GRAIN, n = { [GRAIN] = 120 } } }, [2] = { [0] = { fixed = GRAIN, n = { [GRAIN] = 30 } } } }
+	end)
+
+	local function withLogs(deps, logs)
+		function deps.makeLogEntry(entity, entries) return { kind = "log", entity = entity, entries = entries } end
+		return deps, logs
+	end
+
+	it("adds the moved amount to Outgoing at the source and Incoming at the destination, total and per good", function()
+		local logs = {}
+		local deps = withLogs(fakeGame(store, { logs = logs }), logs)
+		local r = run(planner.plan(src, dst, { { cargo = GRAIN, amount = 70 } }), src, dst, deps).results[1]
+		assert.is_true(r.ok)
+		assert.equal(2, #logs)
+		assert.equal(1, logs[1].entity)
+		assert.same({ { "itemsLoaded", 70, true }, { "itemsLoaded1", 70, true } }, logs[1].entries)
+		assert.equal(2, logs[2].entity)
+		assert.same({ { "itemsUnloaded", 70, true }, { "itemsUnloaded1", 70, true } }, logs[2].entries)
+		assert.same({ source = true, destination = true }, r.counters)
+	end)
+
+	it("keeps the move when a counter can't be written", function()
+		local logs = {}
+		local deps = withLogs(fakeGame(store, { logs = logs, refuse = function(kind) return kind == "log" end }), logs)
+		local r = run(planner.plan(src, dst, { { cargo = GRAIN, amount = 70 } }), src, dst, deps).results[1]
+		assert.is_true(r.ok)
+		assert.equal(70, r.moved)
+		assert.equal(100, store[2][0].n[GRAIN])
+		assert.same({ source = false, destination = false }, r.counters)
+	end)
+
+	it("writes no counter when the good did not move", function()
+		local logs = {}
+		local deps = withLogs(fakeGame(store, { logs = logs, refuse = function(kind) return kind == "set" end }), logs)
+		local r = run(planner.plan(src, dst, { { cargo = GRAIN, amount = 70 } }), src, dst, deps).results[1]
+		assert.is_false(r.ok)
+		assert.equal(0, #logs)
 	end)
 end)

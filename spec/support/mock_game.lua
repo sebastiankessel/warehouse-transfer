@@ -56,9 +56,16 @@ function mock.reset()
 			makeStockListSetStocksCargoTypeCmd = function(sl, sids, cargo)
 				return { kind = "lock", sl = sl, sid = sids[1], cargo = cargo }
 			end,
+			makeJournalLogEntryCmd = function(entity, entries) return { kind = "log", entity = entity, entries = entries } end,
 			sendCommand = function(cmd, callback)
 				world.sent[#world.sent + 1] = cmd
 				if world.refuse and world.refuse(cmd) then callback(cmd, false) return end
+				if cmd.kind == "log" then
+					world.logs = world.logs or {}
+					world.logs[#world.logs + 1] = cmd
+					callback(cmd, true)
+					return
+				end
 				local slot = world.store[cmd.sl][cmd.sid]
 				local stock = world.components[cmd.sl][CT.STOCK_LIST].stocks[cmd.sid + 1]
 				if cmd.kind == "lock" then

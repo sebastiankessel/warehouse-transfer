@@ -15,6 +15,13 @@
 --   deps.countAll(stockList, stockId) -> units or nil
 --   deps.fixed(stockList, stockId) -> cargo id or nil
 --   deps.balance() -> money or nil
+--   deps.makeLogEntry(entity, entries) -> cmd or nil         (api.cmd.makeJournalLogEntryCmd, optional)
+--
+-- Counters: the warehouse window's Statistics chart reads the warehouse's logbook entries
+-- "itemsUnloaded" (Incoming) and "itemsLoaded" (Outgoing), each kept as a running total plus one entry
+-- per good ("itemsUnloaded<cargo id>"), seen in game in revision 11. The stock command skips them, so
+-- after each good that moved, the mod adds the amount: Outgoing at the source, Incoming at the
+-- destination. A counter that can't be written is logged and doesn't undo the move.
 local log = require("kesso247_warehouse_transfer::/warehouse_transfer/log.lua")
 
 local executor = {}
@@ -45,6 +52,9 @@ function executor.gameDeps()
 		countAll = model.countAll,
 		fixed = model.fixedNow,
 		balance = model.balance,
+		makeLogEntry = (api.cmd.makeJournalLogEntryCmd ~= nil) and function(entity, entries)
+			return api.cmd.makeJournalLogEntryCmd(entity, entries)
+		end or nil,
 	}
 end
 
@@ -240,6 +250,35 @@ local function moveGood(g, src, dst, deps, done)
 	end)
 end
 
+--- The logbook entries one move adds to: `prefix` is "itemsLoaded" or "itemsUnloaded". Each entry is
+-- { name, value, incremental }; incremental true adds the value to the running total.
+function executor.counterEntries(prefix, cargo, amount)
+	return { { prefix, amount, true }, { prefix .. tostring(cargo), amount, true } }
+end
+
+--- Adds a moved good to the counters of both warehouses; `done()` when both answered.
+local function addCounters(deps, src, dst, result, done)
+	if deps.makeLogEntry == nil or (result.moved or 0) <= 0 then done() return end
+	local sides = {
+		{ "source", src.entity, "itemsLoaded" },
+		{ "destination", dst.entity, "itemsUnloaded" },
+	}
+	result.counters = {}
+	local steps = {}
+	for _i, side in ipairs(sides) do
+		steps[#steps + 1] = function(nextStep)
+			local entries = executor.counterEntries(side[3], result.cargo, result.moved)
+			send(deps, function() return deps.makeLogEntry(side[2], entries) end, function(ok, problem)
+				log.info(string.format("counter %s (entity %s): %s +%d for cargo %s%s", side[1], tostring(side[2]),
+					side[3], result.moved, tostring(result.cargo), ok and "" or (" failed: " .. tostring(problem))))
+				result.counters[side[1]] = ok
+				nextStep(true)
+			end)
+		end
+	end
+	chain(steps, function() done() end)
+end
+
 --- Runs the whole plan. `onProgress(results)` after each good, `onDone(summary)` at the end, with
 -- summary = { results, moneyBefore, moneyAfter }.
 function executor.run(plan, src, dst, deps, onProgress, onDone)
@@ -270,8 +309,21 @@ function executor.run(plan, src, dst, deps, onProgress, onDone)
 		end
 		moveGood(g, src, dst, deps, function(result)
 			results[#results + 1] = result
-			if onProgress then pcall(onProgress, results) end
-			nextGood()
+			-- read the changed slots once more: in revision 11 the first read after a set showed the
+			-- old amount added on top (30 + set 77 read 107), and the second set read right
+			for _j, c in ipairs(g.credits) do
+				log.info(string.format("check cargo %s destination slot %d now %s", tostring(g.cargo), c.stockId,
+					tostring(deps.count(dst.stockList, c.stockId, g.cargo))))
+			end
+			for _j, d in ipairs(g.debits) do
+				log.info(string.format("check cargo %s source slot %d now %s", tostring(g.cargo), d.stockId,
+					tostring(deps.count(src.stockList, d.stockId, g.cargo))))
+			end
+			local function after()
+				if onProgress then pcall(onProgress, results) end
+				nextGood()
+			end
+			if result.ok then addCounters(deps, src, dst, result, after) else after() end
 		end)
 	end
 	nextGood()
