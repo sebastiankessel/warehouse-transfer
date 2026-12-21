@@ -20,8 +20,8 @@
 --   deps.gameTime() -> game time in ms (optional; a 0 start and its first amount need different times)
 --   deps.hold(after, label, fn) -> runs fn once the game time is later than `after` (pending.add)
 --   deps.describeCommand(cmd) -> one line with every readable field of a command (optional)
---   deps.startTime(entities, now) -> the start of the period before the current one, or nil (optional)
---   deps.setTime(cmd, t) -> where the time went, or nil and why not (optional)
+--   deps.startWithLogValue(entity, name) -> true, or false and why not (optional)
+--   deps.entriesText(entity, name) -> the entries of a logbook entry with their times (optional)
 --   deps.logTimes(entity, name) -> the times of a logbook entry, or nil (optional)
 --   deps.dump(label, model, cargos) -> writes a warehouse's logbook to the log (optional)
 --
@@ -36,9 +36,11 @@
 -- showed nothing. A total that has no entries yet now gets a 0 first, in its own command before the
 -- moves (startCounters).
 -- Revision 15 held the amount until the game time moved on, and the chart still showed nothing
--- (game times 1754800 and 1755400). Revision 16 writes every field of the command and the entry
--- times, and tries to give the 0 start the time of the period before the current one: when the
--- logbook then shows that time, the amount goes out at once; otherwise it is held as before.
+-- (game times 1754800 and 1755400). The first 0 of the game's own totals is dated 1 ms before a game
+-- year starts, so the chart seems to need a total from an earlier year. A JournalLogEntry command takes
+-- no time (revision 16: "no writable member 'time'"). Revision 17 tries the game's logValue for the
+-- first 0 and reads the logbook back. A total that logValue did not start gets its 0 from the command,
+-- and its amount is held until the game time moves on, as in revision 15.
 local log = require("kesso247_warehouse_transfer::/warehouse_transfer/log.lua")
 local pending = require("kesso247_warehouse_transfer::/warehouse_transfer/pending.lua")
 local counters = require("kesso247_warehouse_transfer::/warehouse_transfer/counters.lua")
@@ -77,16 +79,10 @@ function executor.gameDeps()
 		gameTime = pending.gameTime,
 		hold = pending.add,
 		describeCommand = counters.describeCommand,
-		setTime = counters.setTime,
+		startWithLogValue = counters.startWithLogValue,
+		entriesText = counters.entriesText,
 		logTimes = counters.timesOf,
 		dump = counters.dump,
-		startTime = function(entities, now)
-			local period, anchor = counters.period(entities)
-			local t = counters.previousPeriodStart(now, period, anchor)
-			log.info(string.format("counter period %s (newest entry at %s), game time %s, start time %s",
-				tostring(period), tostring(anchor), tostring(now), tostring(t)))
-			return t
-		end,
 		logEntries = function(entity, name)
 			local ok, n = pcall(function()
 				local book = api.engine.getComponent(entity, api.type.ComponentType.LOG_BOOK)
@@ -338,65 +334,63 @@ local function makeLog(deps, what, entity, entries)
 	return cmd
 end
 
---- Starts the totals that don't exist yet at 0, in a command of its own before any good moves.
--- Revision 13 sent the 0 and the amount in one command, and the game kept only the amount (one
--- entry: entries at the same game time replace each other), so the chart still showed nothing. Now
--- the 0 goes first, and the moves in between let the game time move on. When the command takes an
--- entry time (deps.setTime) and the logbook shows it afterwards, the side needs no hold: started[side]
--- stays empty. `done()` when answered.
+--- Tries the game's logValue for each 0 of `entries` and reads the logbook back. Returns the entries
+-- that still have nothing (they need the command). Never raises.
+local function startWithLogValue(deps, side, entries)
+	if deps.startWithLogValue == nil or deps.logEntries == nil then return entries end
+	local left = {}
+	for _i, e in ipairs(entries) do
+		local okCall, done, why = pcall(deps.startWithLogValue, side[2], e[1])
+		if not okCall then done, why = false, done end
+		local okRead, n = pcall(deps.logEntries, side[2], e[1])
+		local there = okRead and type(n) == "number" and n > 0
+		local okText, text = pcall(function() return deps.entriesText and deps.entriesText(side[2], e[1]) end)
+		log.info(string.format("counter %s (entity %s): logValue(%s, 0) at game time %s: %s, logbook now %s", side[1],
+			tostring(side[2]), e[1], gameTime(deps), done and "called" or ("failed: " .. tostring(why)),
+			okText and tostring(text) or "unreadable"))
+		if not there then left[#left + 1] = e end
+	end
+	return left
+end
+
+--- True when every total of `entries` has its newest entry before `now`: an amount written now then
+-- gets an entry of its own.
+local function allBefore(deps, entity, entries, now)
+	if deps.logTimes == nil then return false end
+	for _i, e in ipairs(entries) do
+		local ok, times = pcall(deps.logTimes, entity, e[1])
+		local last = ok and type(times) == "table" and times[#times] or nil
+		if type(last) ~= "number" or last >= now then return false end
+	end
+	return true
+end
+
+--- Starts the totals that don't exist yet at 0, before any good moves: with logValue first, and what
+-- that did not start with a command of its own. Revision 13 sent the 0 and the amount in one command,
+-- and the game kept only the amount (one entry: entries at the same game time replace each other).
+-- started[side] = game time of the 0 when the amount has to wait for a later game time.
+-- `done()` when answered.
 local function startCounters(deps, src, dst, cargos, started, done)
 	if deps.makeLogEntry == nil then done() return end
-	local now
-	if deps.gameTime then
-		local okT, t = pcall(deps.gameTime)
-		if okT and type(t) == "number" then now = t end
-	end
-	local startAt
-	if deps.startTime and deps.setTime and now then
-		local okS, t = pcall(deps.startTime, { src.entity, dst.entity }, now)
-		if okS and type(t) == "number" and t < now then startAt = t end
-	end
 	local steps = {}
 	for _i, side in ipairs(sides(src, dst)) do
 		local entriesOf = deps.logEntries and function(name) return deps.logEntries(side[2], name) end or nil
 		local entries = executor.startEntries(side[3], cargos, entriesOf)
 		if #entries > 0 then
 			steps[#steps + 1] = function(nextStep)
-				local timeSet
-				send(deps, function()
-					local cmd = makeLog(deps, "start", side[2], entries)
-					if startAt and cmd ~= nil then
-						local okSet, where, why = pcall(deps.setTime, cmd, startAt)
-						if okSet and where then
-							timeSet = startAt
-							log.info(string.format("counter start time set to %s (%s)", tostring(startAt), tostring(where)))
-							if deps.describeCommand then
-								local okD, text = pcall(deps.describeCommand, cmd)
-								log.info("counter command start after the time was set: " .. (okD and tostring(text) or "error"))
-							end
-						else
-							log.info("counter start time can't be set: " .. tostring(okSet and why or where))
-						end
-					end
-					return cmd
-				end, function(ok, problem)
-					local names = {}
-					for _j, e in ipairs(entries) do names[#names + 1] = e[1] end
-					log.info(string.format("counter %s (entity %s): started at 0 at game time %s: %s%s", side[1], tostring(side[2]),
-						gameTime(deps), table.concat(names, " "), ok and "" or (" failed: " .. tostring(problem))))
-					local confirmed = false
-					if ok and timeSet and deps.logTimes then
-						local okR, times = pcall(deps.logTimes, side[2], entries[1][1])
-						local first = okR and type(times) == "table" and times[1] or nil
-						confirmed = first == timeSet
-						log.info(string.format("counter %s start time %s: logbook %s first time %s", side[1], tostring(timeSet),
-							entries[1][1], tostring(first)) .. (confirmed and ", the game took the time" or ", the game did not take the time (yet)"))
-					end
-					if ok and not confirmed and deps.gameTime then
-						local okT, t = pcall(deps.gameTime)
-						if okT and type(t) == "number" then started[side[1]] = t end
-					end
+				local function finish()
+					local okT, t = pcall(function() return deps.gameTime and deps.gameTime() end)
+					if okT and type(t) == "number" and not allBefore(deps, side[2], entries, t) then started[side[1]] = t end
 					nextStep(true)
+				end
+				local left = startWithLogValue(deps, side, entries)
+				if #left == 0 then finish() return end
+				send(deps, function() return makeLog(deps, "start", side[2], left) end, function(ok, problem)
+					local names = {}
+					for _j, e in ipairs(left) do names[#names + 1] = e[1] end
+					log.info(string.format("counter %s (entity %s): started at 0 with the command at game time %s: %s%s", side[1],
+						tostring(side[2]), gameTime(deps), table.concat(names, " "), ok and "" or (" failed: " .. tostring(problem))))
+					if ok or #left < #entries then finish() else nextStep(true) end
 				end)
 			end
 		end

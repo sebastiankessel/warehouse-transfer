@@ -1,4 +1,4 @@
--- counters.lua only reads and logs: it must never raise and never send a command.
+-- counters.lua reads and logs (only startWithLogValue writes): it must never raise and never send a command.
 local mock = require("mock_game")
 
 local function captured(fn)
@@ -63,19 +63,34 @@ describe("counters", function()
 		assert.falsy(out:find("other=9(1) [", 1, true), out)
 	end)
 
-	it("finds the period between entries and the start of the previous period", function()
-		mock.world.components[100][55] = { name2log = {
-			few = { times = { 0, 5 }, values = { 1, 2 } },
-			many = { times = { 1000, 2000, 3000, 4000, 5100 }, values = { 1, 2, 3, 4, 5 } },
-		} }
-		local period, anchor = counters.period({ 100, 999 })
-		assert.equal(1000, period)
-		assert.equal(5100, anchor)
-		assert.equal(4100, counters.previousPeriodStart(5600, 1000, 5100))
-		assert.equal(5100, counters.previousPeriodStart(6100, 1000, 5100))
-		assert.is_nil(counters.previousPeriodStart(5600, nil, 5100))
-		mock.world.components[100][55] = { name2log = { few = { times = { 0, 5 }, values = { 1, 2 } } } }
-		assert.is_nil(counters.period({ 100 }))
+	it("writes the series the Statistics chart gets, and says why when it can't", function()
+		api.type.ChartConfig = { new = function() return {} end }
+		local asked
+		api.engine.util.logbook.getChartDiff = function(entity, names, config)
+			asked = { entity, names, config.count, config.minCount }
+			return { series = { { { 13, 0 }, { 14, 64 } }, { { 14, 10 } } } }
+		end
+		local out = captured(function() counters.dumpChart("later destination warehouse", 100) end)
+		assert.same({ 100, { "itemsUnloaded", "itemsLoaded" }, 16, 11 }, asked)
+		assert.truthy(out:find("chart later destination warehouse (entity 100): itemsUnloaded [13:0 14:64], itemsLoaded [14:10]", 1, true), out)
+		api.engine.util.logbook.getChartDiff = function() error("boom") end
+		out = captured(function() counters.dumpChart("x", 100) end)
+		assert.truthy(out:find("chart x (entity 100): error", 1, true), out)
+	end)
+
+	it("starts a counter at 0 with logValue, and says why when it can't", function()
+		local args
+		api.engine.util.logbook.logValue = function(...) args = { ... } end
+		assert.is_true(counters.startWithLogValue(100, "itemsUnloaded"))
+		assert.same({ 100, "itemsUnloaded", 0 }, args)
+		api.engine.util.logbook.logValue = function() error("not here") end
+		local ok, why = counters.startWithLogValue(100, "itemsUnloaded")
+		assert.is_false(ok)
+		assert.truthy(why:find("not here", 1, true), why)
+		api.engine.util.logbook.logValue = nil
+		ok, why = counters.startWithLogValue(100, "itemsUnloaded")
+		assert.is_false(ok)
+		assert.equal("logValue is nil", why)
 	end)
 
 	it("writes every readable field of a command, and of its data", function()
@@ -89,28 +104,13 @@ describe("counters", function()
 		assert.truthy(counters.describeCommand(ud):find("time=error", 1, true))
 	end)
 
-	it("sets the time only where it reads back, and says why not otherwise", function()
-		local cmd = {}
-		assert.equal("time", counters.setTime(cmd, 50))
-		assert.equal(50, cmd.time)
-		local locked = setmetatable({}, { __newindex = function() error("read only") end, __index = function() return nil end })
-		local where, why = counters.setTime(locked, 50)
-		assert.is_nil(where)
-		assert.truthy(why:find("time can't be set", 1, true), why)
-		assert.truthy(why:find("no data", 1, true), why)
-		local inner = { data = setmetatable({}, { __newindex = function(t, k, v) rawset(t, k, v) end }) }
-		local frozen = setmetatable({ data = inner.data }, { __newindex = function() error("read only") end })
-		assert.equal("data.time", counters.setTime(frozen, 60))
-		local ignored = setmetatable({}, { __newindex = function() end })
-		where, why = counters.setTime(ignored, 70)
-		assert.is_nil(where)
-		assert.truthy(why:find("time reads back nil", 1, true), why)
-	end)
-
 	it("reads the times of one log", function()
 		mock.world.components[100][55] = { name2log = { itemsLoaded = { times = { 3, 4 }, values = { 0, 9 } } } }
 		assert.same({ 3, 4 }, counters.timesOf(100, "itemsLoaded"))
 		assert.is_nil(counters.timesOf(100, "itemsUnloaded"))
 		assert.is_nil(counters.timesOf(999, "itemsLoaded"))
+		assert.equal("[3:0 4:9]", counters.entriesText(100, "itemsLoaded"))
+		assert.equal("none", counters.entriesText(100, "itemsUnloaded"))
+		assert.equal("none", counters.entriesText(999, "itemsLoaded"))
 	end)
 end)

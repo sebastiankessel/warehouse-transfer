@@ -5,9 +5,11 @@
 -- made with the debug stock command does not move them. A mod command can add to a logbook entry
 -- (api.cmd.makeJournalLogEntryCmd), but which entity holds these entries, and how they are split per
 -- good, is not documented. This module only writes what it finds to stdout.txt, so the next
--- revision can write to the right place. It changes nothing in the game.
+-- revision can write to the right place. The dumps change nothing in the game.
 -- Revision 16 also writes the times of the counter entries, the current game time, and every field
 -- of a JournalLogEntry command (describeCommand), so the next test shows how the game keeps entries.
+-- Revision 17 writes what the chart itself gets from the game (dumpChart), and holds the one call that
+-- writes: startWithLogValue, for the first 0 of a counter.
 local log = require("kesso247_warehouse_transfer::/warehouse_transfer/log.lua")
 
 local counters = {}
@@ -153,38 +155,39 @@ function counters.dumpCargo(label, stockList, cargos)
 	end
 end
 
---- The usual time between two entries of a Log on `entities`: the median gap of the log with the
--- most entries. Also returns the time of that log's newest entry (where the periods line up). nil
--- when no log has 3 entries or more.
-function counters.period(entities)
-	local best
-	for _i, entity in ipairs(entities) do
-		local book = logBook(entity)
-		pcall(function()
-			for _name, entry in pairs(book.name2log) do
-				local times = counters.series(entry)
-				if times and #times >= 3 and (best == nil or #times > #best) then best = times end
+--- Writes the series the Statistics chart draws: the same call and settings as the game's
+-- EntityDiagramWidget (chartType "logbookDiff"), Incoming first, then Outgoing, as "x:y" points.
+function counters.dumpChart(label, entity)
+	local ok, text = pcall(function()
+		local config = api.type.ChartConfig.new()
+		config.count = 16
+		config.minCount = 11
+		local chart = api.engine.util.logbook.getChartDiff(entity, counters.NAMES, config)
+		local parts = {}
+		for i = 1, #chart.series do
+			local points = {}
+			for j = 1, #chart.series[i] do
+				local p = chart.series[i][j]
+				points[j] = tostring(p[1]) .. ":" .. tostring(p[2])
 			end
-		end)
-	end
-	if best == nil then return nil end
-	local gaps = {}
-	for i = 2, #best do
-		local d = best[i] - best[i - 1]
-		if d > 0 then gaps[#gaps + 1] = d end
-	end
-	if #gaps == 0 then return nil end
-	table.sort(gaps)
-	return gaps[math.floor((#gaps + 1) / 2)], best[#best]
+			parts[i] = tostring(counters.NAMES[i]) .. " [" .. table.concat(points, " ") .. "]"
+		end
+		return #parts > 0 and table.concat(parts, ", ") or "no series"
+	end)
+	log.info(string.format("chart %s (entity %s): %s", label, tostring(entity), ok and text or ("error " .. tostring(text))))
 end
 
---- The start of the period before the one `now` is in, with periods of length `period` that line up
--- with `anchor` (the time of an existing entry). nil when the period is unknown.
-function counters.previousPeriodStart(now, period, anchor)
-	if type(now) ~= "number" or type(period) ~= "number" or period <= 0 then return nil end
-	anchor = anchor or 0
-	local k = math.floor((now - anchor) / period)
-	return anchor + (k - 1) * period
+--- Starts one counter at 0 with api.engine.util.logbook.logValue(entity, name, 0). The api files give
+-- it no time and no result, and no script of the game that we found calls it. Returns true when the
+-- call raised nothing (that doesn't prove it wrote: read the log back), or false and why not.
+function counters.startWithLogValue(entity, name)
+	local ok, err = pcall(function()
+		local fn = api.engine.util.logbook.logValue
+		if fn == nil then error("logValue is nil", 0) end
+		fn(entity, name, 0)
+	end)
+	if ok then return true end
+	return false, tostring(err)
 end
 
 local FIELDS = { "entity", "logName", "time", "value", "incremental", "logNamesAndValues", "data" }
@@ -224,28 +227,6 @@ function counters.describeCommand(cmd)
 	return text
 end
 
---- Tries to set the entry time of a JournalLogEntry command. Returns where it went ("time" or
--- "data.time") once the field reads back as `t`, or nil and why not. A field that reads back right
--- doesn't prove the game uses it: the logbook times after the command tell.
-function counters.setTime(cmd, t)
-	local tried = {}
-	local function try(path, get, set)
-		local okSet, err = pcall(set)
-		if not okSet then tried[#tried + 1] = path .. " can't be set (" .. tostring(err) .. ")" return false end
-		local okGet, v = pcall(get)
-		if okGet and v == t then return true end
-		tried[#tried + 1] = path .. " reads back " .. (okGet and tostring(v) or "error")
-		return false
-	end
-	if try("time", function() return cmd.time end, function() cmd.time = t end) then return "time" end
-	local okD, data = pcall(function() return cmd.data end)
-	if okD and data ~= nil and try("data.time", function() return data.time end, function() data.time = t end) then
-		return "data.time"
-	end
-	if not okD or data == nil then tried[#tried + 1] = "no data" end
-	return nil, table.concat(tried, "; ")
-end
-
 --- The times of one log of an entity's logbook, or nil.
 function counters.timesOf(entity, name)
 	local book = logBook(entity)
@@ -253,6 +234,14 @@ function counters.timesOf(entity, name)
 	local ok, entry = pcall(function() return book.name2log[name] end)
 	if not ok or entry == nil then return nil end
 	return (counters.series(entry))
+end
+
+--- "[time:value ...]" of one log of an entity's logbook, or "none".
+function counters.entriesText(entity, name)
+	local book = logBook(entity)
+	local ok, entry = pcall(function() return book.name2log[name] end)
+	if not ok or entry == nil then return "none" end
+	return counters.timeline(entry)
 end
 
 --- Writes everything above for a warehouse model (model.warehouse) and the goods in `cargos`.
@@ -264,6 +253,7 @@ function counters.dump(label, m, cargos)
 		if m.stockList ~= m.entity then counters.dumpEntity(label .. " stock list", m.stockList) end
 		if m.construction ~= nil and m.construction ~= m.entity then counters.dumpEntity(label .. " construction", m.construction) end
 		counters.dumpCargo(label, m.stockList, cargos or {})
+		counters.dumpChart(label .. " warehouse", m.entity)
 	end)
 	if not ok then log.info("logbook " .. label .. " failed: " .. tostring(err)) end
 end
