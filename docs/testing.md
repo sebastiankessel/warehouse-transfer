@@ -142,3 +142,12 @@ warehouse list and around Pick on map. Revision 22.
       height is below the list. The same while picking on the map.
 - [ ] T2. Destination picked, with the slot list taller than the goods: From starts at the top, level
       with To.
+
+Revision 23 in game (2026-12-21): the gap was gone, but the warehouse list stopped after three rows with
+empty space under it (a fixed limit of 186 px). Seb: "Can we make it as tall as we can?" Revision 24.
+
+## Revision 24 checks
+
+- [ ] U1. No destination chosen: the list shows all warehouses, or scrolls down to just above the buttons.
+- [ ] U2. South Depot chosen: it is first, all its six slots show, and the list has the rest of the column.
+- [ ] U3. The tallest window (all goods, a destination chosen) stays on the screen with its buttons.

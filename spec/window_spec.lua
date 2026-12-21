@@ -204,9 +204,21 @@ describe("window", function()
 		assert.is_nil(mock.find(inst.tree, "ScrollArea"))
 		click(inst, "Review transfer")
 		assert.is_nil(mock.find(inst.tree, "ScrollArea"))
-		for i = 1, 12 do mock.warehouse(1000 + i * 10, "Yard " .. i, { { fixed = GRAIN } }) end
+		-- seven more warehouses fit; the list was cut off after three in revisions 20 to 23
+		for i = 1, 6 do mock.warehouse(1000 + i * 10, "Yard " .. i, { { fixed = GRAIN } }) end
+		inst = openFromModButton()
+		click(inst, "Riverside Depot")
+		assert.is_nil(mock.find(inst.tree, "ScrollArea"))
+		-- with more, the list scrolls and takes all the height its column has left
+		for i = 7, 30 do mock.warehouse(1000 + i * 10, "Yard " .. i, { { fixed = GRAIN } }) end
 		inst = openFromModButton()
 		assert.truthy(mock.find(inst.tree, "ScrollArea"))
+		click(inst, "Riverside Depot")
+		local function listHeight() return mock.find(inst.tree, "ScrollArea").props.meta.styleSheet.size[2] end
+		local alone = listHeight()
+		assert.truthy(alone > 440, alone)
+		click(inst, "Hillport Storage")
+		assert.equal(alone - 42 - 2 * 40, listHeight()) -- its two slots and their heading, nothing more
 	end)
 
 	it("ends both columns with the game's vertical spacer, so spare height goes below the lists", function()
@@ -362,7 +374,7 @@ describe("window", function()
 		end
 		assert.truthy(mock.windows.opened, "the window should be open again")
 		local found = false
-		for _, l in ipairs(LOG) do if l:find("window measured 0.600 x 0.500, centred at 0.200, 0.200", 1, true) then found = true end end
+		for _, l in ipairs(LOG) do if l:find("window measured 0.600 x 0.500, placed at 0.200, 0.120, screen height 878", 1, true) then found = true end end
 		assert.truthy(found, table.concat(LOG, "\n"))
 	end)
 

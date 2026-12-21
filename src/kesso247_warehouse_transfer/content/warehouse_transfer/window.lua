@@ -31,8 +31,9 @@ local executor = require(MOD .. "::/warehouse_transfer/executor.lua")
 
 local WINDOW_ID = "kesso247-warehouse-transfer-window"
 local LEFT_W, RIGHT_W = 560, 320
--- The window is as tall as its content. A list gets a scroll bar only when it is taller than this:
-local GOODS_H, LIST_H, SLOTS_H, REVIEW_H = 400, 186, 200, 620
+-- The window is as tall as its content, up to this part of the screen; then its lists scroll.
+local MAX_PART, MAX_TOP = 0.78, 0.12
+local DEFAULT_SCREEN_H = 900 -- until the window has measured itself
 local WIN_W = LEFT_W + RIGHT_W + 56 -- the content, padding and the gap between the columns
 local WRAP = 62 -- characters per line in the left column (TextViews do not wrap)
 
@@ -257,10 +258,25 @@ end
 
 -- the window ----------------------------------------------------------------------------------------
 
+local WAREHOUSE_ROW_H = 62 -- a button of the warehouse list and the gap under it
+
 -- placement: the window opens with its top left corner at (x, y), as parts of the screen. The first
 -- time it opens, the content measures itself and the window opens again, centred (UI Overhaul does
 -- the same for its popovers). The measured place is kept for the rest of the game session.
-local session = { source = nil, nonce = 0, open = false, place = nil, measured = false }
+local session = { source = nil, nonce = 0, open = false, place = nil, measured = false, screenH = nil }
+
+--- The height the columns (or the review text) can have: the window's limit without its padding, the
+-- gap over the footer and the footer.
+local function bodyHeight()
+	return math.floor((session.screenH or DEFAULT_SCREEN_H) * MAX_PART) - 84
+end
+
+--- Shares `room` between the warehouse list and the slots of the chosen one, from what they need. The
+-- slots get what they need, up to 45% or what the list leaves free; the list gets all the rest.
+local function shareHeight(room, listNeed, slotsNeed)
+	local slots = math.min(slotsNeed, math.floor(math.max(room * 0.45, room - listNeed)))
+	return room - slots, slots
+end
 local TransferWindow
 
 local function closeWindow()
@@ -295,10 +311,17 @@ local function measured(left, top, right, bottom)
 	local w, h = right - left, bottom - top
 	if w <= 0 or h <= 0 then return end
 	local x = math.max(0.01, math.min(0.99 - w, (1 - w) / 2))
-	-- the window grows with its content after this, so it never starts lower than a fifth of the screen
-	local y = math.max(0.01, math.min(0.95 - h, (1 - h) / 2, 0.2))
+	-- the window grows with its content after this, so it starts high enough for its tallest form
+	local y = math.max(0.01, math.min(0.95 - h, (1 - h) / 2, MAX_TOP))
+	-- the screen's height in the units of our sizes: WIN_W is `w` of its width
+	local ratio = 9 / 16
+	pcall(function()
+		local size = api.gui.camera.getSize()
+		if size.x > 0 and size.y > 0 then ratio = size.y / size.x end
+	end)
+	session.screenH = WIN_W / w * ratio
 	session.place = { x = x, y = y }
-	log.info(string.format("window measured %.3f x %.3f, centred at %.3f, %.3f", w, h, x, y))
+	log.info(string.format("window measured %.3f x %.3f, placed at %.3f, %.3f, screen height %.0f", w, h, x, y, session.screenH))
 	if math.abs(x - left) > 0.01 or math.abs(y - top) > 0.01 then
 		openWindow(session.source)
 	end
@@ -618,7 +641,7 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 				}
 			end
 			return frame({
-				fit(block({ padding = { 6, 6, 6, 6 } }, vbox(list)), WIN_W - 32, 12 + #list * LINE_H, REVIEW_H),
+				fit(block({ padding = { 6, 6, 6, 6 } }, vbox(list)), WIN_W - 32, 12 + #list * LINE_H, bodyHeight()),
 				gap(1, 12),
 				bar(WIN_W - 32, text(""), 200, buttons),
 			})
@@ -742,7 +765,7 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 				end, { enabled = commandProblem == nil, primary = true, width = 180 })
 			end
 			return frame({
-				fit(block({ padding = { 6, 6, 6, 6 } }, vbox(list)), WIN_W - 32, est, REVIEW_H),
+				fit(block({ padding = { 6, 6, 6, 6 } }, vbox(list)), WIN_W - 32, est, bodyHeight()),
 				gap(1, 12),
 				bar(WIN_W - 32, text(""), 200, buttons),
 			})
@@ -764,7 +787,7 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 			left[#left + 1] = fit(warehouseList(entities, nil, function(e) source:set(e); amounts:set({}) end, function(m)
 				local n = #planner.sourceGoods(m).goods
 				return tr("{n} good(s) that can move", { n = n })
-			end, LEFT_W - 40), LEFT_W, #entities * 62, GOODS_H)
+			end, LEFT_W - 40), LEFT_W, #entities * WAREHOUSE_ROW_H, bodyHeight() - 130)
 		else
 			local goods = planner.sourceGoods(src)
 			local list = {}
@@ -859,7 +882,7 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 				goodRows[#goodRows + 1] = text(wrap(tr("{n} {good} sit in a shared slot. The mod can't move goods from shared slots.",
 					{ n = fmt(s.n), good = model.cargoName(s.cargo) }), WRAP), MUTED)
 			end
-			left[#left + 1] = fit(vbox(goodRows), LEFT_W, goodsH + #stuck * 2 * LINE_H, GOODS_H)
+			left[#left + 1] = fit(vbox(goodRows), LEFT_W, goodsH + #stuck * 2 * LINE_H, bodyHeight() - 104)
 
 			rows.plan = plan
 			rows.requests = requests
@@ -889,6 +912,14 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 			-- the chosen destination is always the first one, whatever the search says
 			if dst then table.insert(entities, 1, dstEntity) end
 			local requests = rows.requests or {}
+			-- the rest of the column under the search box is for the list and the slots
+			local listNeed = #entities * WAREHOUSE_ROW_H
+			local listH, slotsH = bodyHeight() - 118, 0
+			local summary, summaryH
+			if dst then
+				summary, summaryH = slotSummary(dst, RIGHT_W - 24)
+				listH, slotsH = shareHeight(listH - 42, listNeed, summaryH)
+			end
 			right[#right + 1] = fit(warehouseList(entities, dstEntity, function(e) dest:set(e); note:set(nil) end, function(m)
 				local s = planner.slotSummary(m)
 				local line = tr("{free} of {all} slots free", { free = s.free, all = s.usable })
@@ -897,13 +928,12 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 					line = line .. " · " .. tr("{ok} of {n} fit fully", { ok = #p.goods - p.problems, n = #p.goods })
 				end
 				return line
-			end, RIGHT_W - 24), RIGHT_W, #entities * 62, LIST_H)
+			end, RIGHT_W - 24), RIGHT_W, listNeed, listH)
 			if dst then
-				local summary, summaryH = slotSummary(dst, RIGHT_W - 24)
 				right[#right + 1] = gap(1, 12)
 				right[#right + 1] = heading(tr("SLOTS IN {dest}", { dest = dst.name }))
 				right[#right + 1] = gap(1, 6)
-				right[#right + 1] = fit(summary, RIGHT_W, summaryH, SLOTS_H)
+				right[#right + 1] = fit(summary, RIGHT_W, summaryH, slotsH)
 			end
 		else
 			right[#right + 1] = text(wrap(tr("Choose the source first."), 40), MUTED)
