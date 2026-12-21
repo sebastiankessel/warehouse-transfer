@@ -1,11 +1,11 @@
--- The "Transfer stock" card in the warehouse window (window.script.lua, Card). After the game's
--- Stocks (20) and Diagram (30) cards.
+-- The "Transfer stock" card in the warehouse window (window.script.lua, Card). Right after the
+-- game's Stocks card (20), above its Diagram / Statistics card (30). Seb asked for this place.
 function data()
 	return {
 		type = "react-plugin ::WarehouseEowExtensionPoint",
 		data = {
 			filePath = "kesso247_warehouse_transfer::/warehouse_transfer/window.script@Card",
-			order = 35,
+			order = 21,
 		},
 	}
 end

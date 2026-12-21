@@ -99,6 +99,9 @@ For each selected good, in the order of the list:
 2. Find destination slots in this order:
    a. Slots that are fixed to the good, or single-good slots of the good.
    b. Empty configurable slots whose list contains the good.
+   c. Only when the player selects "Replace and delete" for the good: slots whose list contains
+      the good and that hold exactly one other good. The lock deletes that other good. Show the
+      amount that will be deleted before the player confirms.
 3. Calculate the free space: `capacity - count` for each slot. Clamp the amount to the free space.
 4. Mark a configurable slot as used. Another good in the same transfer cannot use it.
 5. If the free space is 0, record the reason (see 6).
@@ -108,6 +111,8 @@ When the player confirms:
 1. Read all slots again. If the result changed, show the confirm view again with the new numbers.
 2. For each good, do these steps one after the other. Each step waits for the command callback.
    a. Lock each empty configurable destination slot. Make sure that the slot is now fixed.
+      For a slot to replace: make sure that it holds only the other good, then lock it. If a
+      later step fails, lock the slot to the other good again and set its amount back.
    b. Credit the destination first: read the count now, then set `count + amount`.
    c. Make sure that the count is correct.
    d. Debit the source: read the count now, then set `count - amount`.
@@ -123,7 +128,7 @@ When the player confirms:
 |---|---|
 | No non-mixed slot accepts the good | "<Destination> has no storage for <good>." |
 | Only mixed slots accept it | "<Destination> takes <good> only in shared slots. The mod can't fill those." |
-| All slots for the good hold other goods | "Every slot for <good> holds another good. Empty one first." |
+| All slots for the good hold other goods | "Every slot for <good> in <dest> holds another good." Then an offer: "Replace and delete". |
 | Slots are full | "No free space for <good>." |
 | Partial fit | "Only <free> of <requested> fit: not enough space." |
 | Source holds good in a mixed slot | "<n> <good> sit in a shared slot. The mod can't move goods from shared slots." |

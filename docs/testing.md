@@ -1,7 +1,7 @@
 # Testing Warehouse Transfer in the game
 
-Build 0.1.0, revision 8. Nobody has run this build in the game yet. It was written and tested
-offline only (56 specs with stand-ins for the engine and the GUI). Use a throwaway save.
+Build 0.1.0, revision 9. Nobody has run this build in the game yet. It was written and tested
+offline only (65 specs with stand-ins for the engine and the GUI). Use a throwaway save.
 
 ## Setup
 
@@ -21,7 +21,7 @@ offline only (56 specs with stand-ins for the engine and the GUI). Use a throwaw
       They appear after you see the mod button for the first time. Copy them. They say:
       `stock command: available` or `NOT available (...)`, the warehouse extension points, and
       whether the warehouse card is registered.
-- [ ] A3. Open one of your warehouses. A **Transfer Stock** section shows below Stocks and Diagram,
+- [ ] A3. Open one of your warehouses. A **Transfer Stock** section shows right after Stocks, above Diagram,
       with a **Transfer Stock to Another Warehouse** button, in the look of the On the Map section.
       A **Transfer** button also shows in the mod buttons at the top of the screen.
 - [ ] A4. Press Transfer Stock to Another Warehouse. The window opens without an error. If red text says "This game doesn't give mods the stock command",
@@ -50,7 +50,12 @@ consoles. Tell me, and I'll change the description.
 - [ ] C2. No storage: select a good that the destination has no slot for. The row says
       "<warehouse> has no storage for <good>".
 - [ ] C3. Occupied: a destination whose only slot for the good holds a different good. The row says
-      "Every slot for <good> holds another good".
+      "Every slot for <good> in <dest> holds another good", then how much more fits if you replace
+      the other good, and a **Replace and delete** button.
+- [ ] C3b. Replace: press Replace and delete. The row warns that the other good will be deleted.
+      Review lists it under Will be deleted. After Transfer, the slot holds the moved good, the
+      other good is gone, and the result says "Deleted N <good> to make room".
+- [ ] C1b. Partial fit: press **Move only X**. The amount changes to X and the row says "Fits."
 - [ ] C4. Lock: a destination with an empty slot that takes several goods. After the transfer, that
       slot holds the good, and nothing else in the destination changed.
 - [ ] C5. Shared slots: a warehouse whose goods sit in a shared (mixed) slot. A grey line says the
@@ -95,3 +100,6 @@ consoles. Tell me, and I'll change the description.
   game showed node 80 or 130 (some other node) there. Fixed in revision 7.
 - 2026-12-21, revision 7: the transfer worked perfectly. Seb: "No need to mention the money." Revision 8
   drops every money and cost line from the window.
+- 2026-12-21, revision 8: Seb asked for Move only (set the amount to what fits), for replacing a slot
+  that holds another good (with a warning that it is deleted), and for the section right after
+  Stocks. All in revision 9.

@@ -164,3 +164,48 @@ describe("planner.slotSummary", function()
 		assert.same({ usable = 2, free = 1 }, planner.slotSummary(w))
 	end)
 end)
+
+describe("planner.plan with a slot that holds another good", function()
+	local src, dst
+	before_each(function()
+		src = S.warehouse(1, { S.slot(0, { fixed = OIL, capacity = 2000, counts = { [OIL] = 400 } }) })
+		dst = S.warehouse(2, {
+			S.slot(0, { fixed = FUEL, holds = { FUEL, OIL }, capacity = 300, counts = { [FUEL] = 120 } }),
+		})
+	end)
+
+	it("offers the slot and moves nothing while the player has not agreed", function()
+		local g = planner.plan(src, dst, { req(OIL, 400) }).goods[1]
+		assert.equal("none", g.status)
+		assert.equal("occupied", g.reason)
+		assert.same({ { stockId = 0, cargo = FUEL, amount = 120, room = 300 } }, g.overwritable)
+		assert.same({}, g.credits)
+		assert.same({}, g.wipes)
+	end)
+
+	it("uses the slot and lists what it deletes when the player agreed", function()
+		local p = planner.plan(src, dst, { { cargo = OIL, amount = 400, overwrite = true } })
+		local g = p.goods[1]
+		assert.equal("partial", g.status)
+		assert.equal(300, g.moved)
+		assert.same({ { stockId = 0, lock = true, add = 300, wipe = { cargo = FUEL, amount = 120 } } }, g.credits)
+		assert.same({ { cargo = FUEL, amount = 120 } }, planner.deletions(p))
+		assert.same({}, g.overwritable)
+	end)
+
+	it("never offers a slot another good of the same plan fills", function()
+		src.slots[2] = S.slot(1, { fixed = FUEL, counts = { [FUEL] = 50 } })
+		local p = planner.plan(src, dst, { req(FUEL, 50), { cargo = OIL, amount = 100, overwrite = true } })
+		assert.equal("ok", p.goods[1].status)
+		assert.equal("none", p.goods[2].status)
+		assert.same({}, p.goods[2].wipes)
+	end)
+
+	it("sees a change in what a plan deletes", function()
+		local a = planner.plan(src, dst, { { cargo = OIL, amount = 100, overwrite = true } })
+		dst.slots[1].counts[FUEL] = 150
+		dst.slots[1].count = 150
+		local b = planner.plan(src, dst, { { cargo = OIL, amount = 100, overwrite = true } })
+		assert.is_false(planner.same(a, b))
+	end)
+end)

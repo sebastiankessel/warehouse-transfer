@@ -82,7 +82,7 @@ local REASONS = {
 	not_in_source = "The source holds none of it now.",
 	mixed_only = "{dest} takes {good} only in shared slots. The mod can't fill those.",
 	no_storage = "{dest} has no storage for {good}.",
-	occupied = "Every slot for {good} holds another good. Empty one first.",
+	occupied = "Every slot for {good} in {dest} holds another good.",
 	full = "No free space for {good}.",
 }
 
@@ -92,6 +92,7 @@ local PROBLEMS = {
 	lock_refused = "The game refused to set the slot to this good.",
 	lock_no_effect = "The slot could not be set to this good.",
 	slot_not_empty = "The slot is no longer empty.",
+	slot_changed = "The slot to replace holds other goods than at the review.",
 	space_changed = "The destination filled up in the meantime.",
 	source_changed = "The source has less of this good now.",
 	read_failed = "The mod could not read the slot.",
@@ -297,13 +298,25 @@ local function amountOf(g, amounts)
 	return math.min(n, g.amount)
 end
 
-local function requestsOf(goods, amounts)
+local function requestsOf(goods, amounts, overwrite)
 	local list = {}
 	for _i, g in ipairs(goods) do
 		local n = amountOf(g, amounts)
-		if n > 0 then list[#list + 1] = { cargo = g.cargo, amount = n } end
+		if n > 0 then list[#list + 1] = { cargo = g.cargo, amount = n, overwrite = (overwrite or {})[g.cargo] == true } end
 	end
 	return list
+end
+
+--- The goods a list of slots holds, summed: "120 Fuel" or "120 Fuel and 40 Oil".
+local function goodsText(list)
+	local byCargo, order = {}, {}
+	for _i, w in ipairs(list) do
+		if byCargo[w.cargo] == nil then byCargo[w.cargo] = 0; order[#order + 1] = w.cargo end
+		byCargo[w.cargo] = byCargo[w.cargo] + w.amount
+	end
+	local parts = {}
+	for _i, cargo in ipairs(order) do parts[#parts + 1] = fmt(byCargo[cargo]) .. " " .. model.cargoName(cargo) end
+	return table.concat(parts, tr(" and "))
 end
 
 local function sortByName(list, nameOf)
@@ -315,15 +328,39 @@ local function sortByName(list, nameOf)
 	return list
 end
 
---- One status line under a good row.
-local function goodStatus(g, destName)
+--- The status under a good row, with the buttons that fix it.
+-- actions.fit(n): set the amount to n. actions.overwrite(on): use (or stop using) the slots that
+-- hold another good.
+local function goodStatus(g, destName, actions)
 	local name = model.cargoName(g.cargo)
+	local lines, buttons = {}, {}
 	if g.status == "ok" then
-		return text(tr("Fits."), GREEN)
+		lines[#lines + 1] = text(tr("Fits."), GREEN)
 	elseif g.status == "partial" then
-		return text(tr("Only {free} of {asked} fit: not enough space.", { free = fmt(g.moved), asked = fmt(g.requested) }), AMBER)
+		lines[#lines + 1] = text(tr("Only {free} of {asked} fit: not enough space.", { free = fmt(g.moved), asked = fmt(g.requested) }), AMBER)
+		buttons[#buttons + 1] = button(tr("Move only {n}", { n = fmt(g.moved) }), function() actions.fit(g.moved) end, { width = 170 })
+	else
+		lines[#lines + 1] = text(wrap(tr(REASONS[g.reason] or "Does not fit.", { dest = destName, good = name }), WRAP), RED)
 	end
-	return text(wrap(tr(REASONS[g.reason] or "Does not fit.", { dest = destName, good = name }), WRAP), RED)
+	if #(g.wipes or {}) > 0 then
+		lines[#lines + 1] = text(wrap(tr("Replaces {goods} in {dest}. All of it will be deleted.",
+			{ goods = goodsText(g.wipes), dest = destName }), WRAP), RED)
+		if #buttons > 0 then buttons[#buttons + 1] = gap(8, 1) end
+		buttons[#buttons + 1] = button(tr("Don't replace"),
+			function() actions.overwrite(false) end, { width = 200 })
+	elseif #(g.overwritable or {}) > 0 then
+		local room = 0
+		for _i, o in ipairs(g.overwritable) do room = room + o.room end
+		lines[#lines + 1] = text(wrap(tr("{dest} has room for {n} more if you replace the {goods} in its slot. All of that will be deleted.",
+			{ dest = destName, n = fmt(room), goods = goodsText(g.overwritable) }), WRAP), AMBER)
+		if #buttons > 0 then buttons[#buttons + 1] = gap(8, 1) end
+		buttons[#buttons + 1] = button(tr("Replace and delete"), function() actions.overwrite(true) end, { width = 200 })
+	end
+	if #buttons > 0 then
+		lines[#lines + 1] = gap(1, 4)
+		lines[#lines + 1] = hbox(buttons)
+	end
+	return vbox(lines)
 end
 
 --- The list of warehouses as buttons (for the source or the destination).
@@ -365,6 +402,7 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 	local source = react.useState(session.source)
 	local dest = react.useState(nil)
 	local amounts = react.useState({}) -- cargo -> amount the player chose; missing = all of it
+	local overwrite = react.useState(nil) -- { dest = entity, cargos = { cargo -> true } }: slots to replace
 	local search = react.useState("")
 	local picking = react.useState(nil) -- nil | "source" | "dest"
 	local note = react.useState(nil) -- { text, color }
@@ -453,6 +491,9 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 				if r.ok then
 					movedGoods = movedGoods + 1
 					list[#list + 1] = withIcon(r.cargo, text(tr("{good}: moved {n}.", { good = name, n = fmt(r.moved) }), GREEN))
+					for _j, d in ipairs(r.deleted or {}) do
+						list[#list + 1] = text(tr("Deleted {n} {good} to make room.", { n = fmt(d.amount), good = model.cargoName(d.cargo) }), MUTED)
+					end
 				else
 					list[#list + 1] = withIcon(r.cargo, text(wrap(tr("{good}: not moved. {why}", { good = name, why = problemText(r.problem) }), 104), RED))
 					for _j, u in ipairs(r.undoFailed or {}) do
@@ -472,7 +513,7 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 			if not working then
 				buttons = {
 					barButton(tr("New transfer"), function()
-						amounts:set({}); confirmed:set(nil); outcome:set(nil); note:set(nil); view:set("edit")
+						amounts:set({}); overwrite:set(nil); confirmed:set(nil); outcome:set(nil); note:set(nil); view:set("edit")
 					end, { width = 140 }),
 					barButton(tr("Done"), closeWindow, { primary = true, width = 140 }),
 				}
@@ -526,6 +567,18 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 				list[#list + 1] = block({ size = { WIN_W - 60, -1 }, backgroundColor = PANEL, padding = { 8, 10, 8, 10 } }, vbox(wont))
 				list[#list + 1] = gap(1, 10)
 			end
+			local deletions = planner.deletions(plan)
+			if #deletions > 0 then
+				local del = { text(tr("WILL BE DELETED"), RED), gap(1, 4) }
+				for _i, d in ipairs(deletions) do
+					del[#del + 1] = withIcon(d.cargo, text(tr("{good}: all {n} in the replaced slot of {dest}.",
+						{ good = model.cargoName(d.cargo), n = fmt(d.amount), dest = dst.name }), RED))
+				end
+				del[#del + 1] = gap(1, 4)
+				del[#del + 1] = text(tr("This can't be undone after the transfer."), RED)
+				list[#list + 1] = block({ size = { WIN_W - 60, -1 }, backgroundColor = PANEL, padding = { 8, 10, 8, 10 } }, vbox(del))
+				list[#list + 1] = gap(1, 10)
+			end
 			if plan.moving > 0 then
 				list[#list + 1] = text(wrap(tr("Moved goods are created again at the destination. Their quality and age may not carry over."), 110), AMBER)
 			end
@@ -548,7 +601,8 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 					log.info("transfer starts: " .. src2.name .. " -> " .. dst2.name .. ", " .. fresh.moving .. " good(s)")
 					for _i, g in ipairs(fresh.goods) do
 						for _j, cr in ipairs(g.credits) do
-							log.info(string.format("plan: cargo %s +%d into slot %d%s", tostring(g.cargo), cr.add, cr.stockId, cr.lock and " (lock)" or ""))
+							log.info(string.format("plan: cargo %s +%d into slot %d%s%s", tostring(g.cargo), cr.add, cr.stockId, cr.lock and " (lock)" or "",
+								cr.wipe and (" deleting " .. cr.wipe.amount .. " of cargo " .. tostring(cr.wipe.cargo)) or ""))
 						end
 						for _j, d in ipairs(g.debits) do
 							log.info(string.format("plan: cargo %s -%d from slot %d", tostring(g.cargo), d.take, d.stockId))
@@ -593,7 +647,9 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 			for _i, g in ipairs(goods.goods) do list[#list + 1] = g end
 			sortByName(list, function(g) return model.cargoName(g.cargo) end)
 			local current = amounts:old()
-			local requests = requestsOf(list, current)
+			local ow = overwrite:old()
+			local owCargos = (ow and ow.dest == dstEntity) and ow.cargos or {}
+			local requests = requestsOf(list, current, owCargos)
 			local plan = dst and planner.plan(src, dst, requests) or nil
 			local planByCargo = {}
 			if plan then for _i, g in ipairs(plan.goods) do planByCargo[g.cargo] = g end end
@@ -647,7 +703,15 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 				if value > 0 then
 					row[#row + 1] = gap(1, 4)
 					if plan and planByCargo[cargo] then
-						row[#row + 1] = goodStatus(planByCargo[cargo], dst.name)
+						row[#row + 1] = goodStatus(planByCargo[cargo], dst.name, {
+							fit = function(n) setAmount(cargo, n) end,
+							overwrite = function(on)
+								local copy = {}
+								for k, v in pairs(owCargos) do copy[k] = v end
+								copy[cargo] = on or nil
+								overwrite:set({ dest = dstEntity, cargos = copy })
+							end,
+						})
 					else
 						row[#row + 1] = text(tr("Pick a destination to check."), MUTED)
 					end

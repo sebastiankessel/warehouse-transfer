@@ -52,6 +52,51 @@ local function run(plan, src, dst, deps)
 	return summary
 end
 
+describe("executor.run with a slot the player agreed to overwrite", function()
+	local src, dst, store
+	before_each(function()
+		src = S.warehouse(1, { S.slot(0, { fixed = OIL, counts = { [OIL] = 80 } }) })
+		dst = S.warehouse(2, { S.slot(0, { fixed = FUEL, holds = { FUEL, OIL }, capacity = 100, counts = { [FUEL] = 40 } }) })
+		store = {
+			[1] = { [0] = { fixed = OIL, n = { [OIL] = 80 } } },
+			[2] = { [0] = { fixed = FUEL, n = { [FUEL] = 40 } } },
+		}
+	end)
+
+	it("deletes the other good, sets the slot and moves the good", function()
+		local plan = planner.plan(src, dst, { { cargo = OIL, amount = 80, overwrite = true } })
+		local r = run(plan, src, dst, fakeGame(store)).results[1]
+		assert.is_true(r.ok)
+		assert.equal(80, r.moved)
+		assert.same({ { cargo = FUEL, amount = 40 } }, r.deleted)
+		assert.equal(OIL, store[2][0].fixed)
+		assert.equal(80, store[2][0].n[OIL])
+		assert.is_nil(store[2][0].n[FUEL])
+		assert.equal(0, store[1][0].n[OIL])
+	end)
+
+	it("puts the other good back when a later step fails", function()
+		local plan = planner.plan(src, dst, { { cargo = OIL, amount = 80, overwrite = true } })
+		-- set 1 credits, set 2 (debit) refused, then undo
+		local deps = fakeGame(store, { refuse = function(kind, n) return kind == "set" and n == 2 end })
+		local r = run(plan, src, dst, deps).results[1]
+		assert.is_false(r.ok)
+		assert.same({}, r.undoFailed)
+		assert.is_nil(r.deleted)
+		assert.equal(FUEL, store[2][0].fixed)
+		assert.equal(40, store[2][0].n[FUEL])
+		assert.equal(80, store[1][0].n[OIL])
+	end)
+
+	it("stops when the slot holds something else than at the review", function()
+		local plan = planner.plan(src, dst, { { cargo = OIL, amount = 80, overwrite = true } })
+		store[2][0].n[OIL] = 5
+		local r = run(plan, src, dst, fakeGame(store)).results[1]
+		assert.equal("slot_changed", r.problem)
+		assert.equal(40, store[2][0].n[FUEL])
+	end)
+end)
+
 describe("executor.run", function()
 	local src, dst, store
 	before_each(function()
@@ -147,7 +192,7 @@ describe("executor.run", function()
 		local deps = fakeGame(store, { refuse = function(kind, n) return kind == "set" and n >= 2 end })
 		local r = run(plan, src, dst, deps).results[1]
 		assert.equal(1, #r.undoFailed)
-		assert.same({ side = "destination", stockId = 0, expected = 30 }, r.undoFailed[1])
+		assert.same({ side = "destination", stockId = 0, expected = 30, cargo = GRAIN }, r.undoFailed[1])
 		assert.is_nil(r.moved)
 	end)
 

@@ -2,8 +2,9 @@
 -- command's callback and then reads the slot again to make sure the step worked.
 --
 -- Per good: lock the empty slots it needs, credit the destination, then debit the source. When a
--- step fails, the slots of that good that were already changed are set back (undo). Locks are not
--- undone: they were set on empty slots only.
+-- step fails, the slots of that good that were already changed are set back (undo). Locks on empty
+-- slots are not undone. A lock that deleted another good (credit.wipe, the player agreed) is undone:
+-- the slot is set back to that good and its amount.
 --
 -- The engine calls come in through `deps` (default: executor.gameDeps()), so the specs can run this
 -- without the game:
@@ -117,12 +118,29 @@ local function moveGood(g, src, dst, deps, done)
 	for _i, c in ipairs(g.credits) do
 		if c.lock then
 			steps[#steps + 1] = function(nextStep)
-				if (deps.countAll(dst.stockList, c.stockId) or -1) ~= 0 then
+				local all = deps.countAll(dst.stockList, c.stockId)
+				local wipe = c.wipe
+				if wipe then
+					-- the slot must still hold only the good the player agreed to delete
+					local n = deps.count(dst.stockList, c.stockId, wipe.cargo)
+					if all == nil or n == nil or n ~= all then nextStep(false, "slot_changed") return end
+					wipe.deleted = n
+				elseif (all or -1) ~= 0 then
 					nextStep(false, "slot_not_empty") return
 				end
 				send(deps, function() return deps.makeLock(dst.stockList, c.stockId, cargo) end, function(ok, problem)
+					if wipe and (deps.count(dst.stockList, c.stockId, wipe.cargo) or 0) ~= wipe.deleted then
+						changed[#changed + 1] = { side = "destination", kind = "wipe", stockList = dst.stockList,
+							stockId = c.stockId, cargo = wipe.cargo, before = wipe.deleted }
+					end
 					if not ok then nextStep(false, "lock_" .. tostring(problem)) return end
 					if deps.fixed(dst.stockList, c.stockId) ~= cargo then nextStep(false, "lock_no_effect") return end
+					if wipe then
+						log.info("deleted " .. tostring(wipe.deleted) .. " of cargo " .. tostring(wipe.cargo) .. " in slot " .. c.stockId
+							.. " to make room for cargo " .. tostring(cargo))
+						result.deleted = result.deleted or {}
+						result.deleted[#result.deleted + 1] = { cargo = wipe.cargo, amount = wipe.deleted }
+					end
 					nextStep(true)
 				end)
 			end
@@ -187,18 +205,35 @@ local function moveGood(g, src, dst, deps, done)
 		local undo = {}
 		for i = #changed, 1, -1 do
 			local c = changed[i]
-			undo[#undo + 1] = function(nextStep)
-				setAndCheck(deps, "undo", c.stockList, c.stockId, nil, c.before, cargo, function(okUndo, after)
+			local function restore(nextStep, good)
+				setAndCheck(deps, "undo", c.stockList, c.stockId, nil, c.before, good, function(okUndo, after)
 					if not okUndo then
-						result.undoFailed[#result.undoFailed + 1] = { side = c.side, stockId = c.stockId, expected = c.before }
+						result.undoFailed[#result.undoFailed + 1] = { side = c.side, stockId = c.stockId, expected = c.before, cargo = good }
 						log.info("undo failed: " .. c.side .. " slot " .. c.stockId .. " should hold " .. c.before .. ", holds " .. tostring(after))
 					end
 					nextStep(true) -- keep undoing the others
 				end)
 			end
+			if c.kind == "wipe" then
+				-- set the slot back to the deleted good, then put its amount back
+				undo[#undo + 1] = function(nextStep)
+					send(deps, function() return deps.makeLock(c.stockList, c.stockId, c.cargo) end, function(okLock)
+						if not okLock or deps.fixed(c.stockList, c.stockId) ~= c.cargo then
+							result.undoFailed[#result.undoFailed + 1] = { side = c.side, stockId = c.stockId, expected = c.before, cargo = c.cargo }
+							log.info("undo failed: slot " .. c.stockId .. " could not be set back to cargo " .. tostring(c.cargo))
+							nextStep(true)
+							return
+						end
+						restore(nextStep, c.cargo)
+					end)
+				end
+			else
+				undo[#undo + 1] = function(nextStep) restore(nextStep, cargo) end
+			end
 		end
 		chain(undo, function()
 			result.moved = 0
+			if #result.undoFailed == 0 then result.deleted = nil end
 			if #result.undoFailed > 0 then result.moved = nil end
 			done(result)
 		end)

@@ -76,10 +76,29 @@ function planner.slotSummary(m)
 	return { usable = usable, free = free }
 end
 
---- Plans a transfer. `requests` = { {cargo, amount}, ... } in the order to handle them.
+--- The one other good a slot holds, and how much, when it holds exactly one good that isn't
+-- `cargo`; else nil. Such a slot can be set to `cargo`, which deletes what it holds.
+local function soleOther(slot, cargo)
+	local other, n = nil, 0
+	for c, units in pairs(slot.counts or {}) do
+		if units > 0 then
+			if other ~= nil or c == cargo then return nil end
+			other, n = c, units
+		end
+	end
+	if other == nil then return nil end
+	return other, n
+end
+
+--- Plans a transfer. `requests` = { {cargo, amount, overwrite}, ... } in the order to handle them.
+-- overwrite = true lets the good take slots that hold one other good; the plan then deletes that
+-- good (credit.wipe and good.wipes).
 -- Returns { goods = { good, ... }, moving, problems }, where a good is
 --   { cargo, requested, moved, status = "ok"|"partial"|"none", reason, credits, debits }
---   credits = { {stockId, lock (bool), add} } on the destination
+--   credits = { {stockId, lock (bool), add, wipe = {cargo, amount} or nil} } on the destination
+--   overwritable = { {stockId, cargo, amount, room} }: slots that would take the rest after
+--     deleting the one other good they hold (only when overwrite is off and some does not fit)
+--   wipes = { {stockId, cargo, amount} }: what the plan deletes (only when overwrite is on)
 --   debits  = { {stockId, take} } on the source
 -- Reasons: "same", "not_in_source", "partial", "mixed_only", "no_storage", "occupied", "full".
 function planner.plan(src, dst, requests)
@@ -92,7 +111,8 @@ function planner.plan(src, dst, requests)
 		local requested = math.max(0, math.min(math.floor(req.amount or 0), available))
 		if (req.amount or 0) > 0 then
 			local cargo = req.cargo
-			local g = { cargo = cargo, requested = requested, moved = 0, credits = {}, debits = {} }
+			local g = { cargo = cargo, requested = requested, moved = 0, credits = {}, debits = {},
+				overwritable = {}, wipes = {} }
 			local remaining = requested
 
 			if src.entity == dst.entity then
@@ -110,7 +130,10 @@ function planner.plan(src, dst, requests)
 					elseif planner.slotGood(slot) == cargo then
 						acceptsUsable = true
 						local free = slot.capacity - countOf(slot, cargo)
-						if free > 0 and remaining > 0 then
+						if claimed[slot.stockId] then
+							blocked = true
+						elseif free > 0 and remaining > 0 then
+							claimed[slot.stockId] = true
 							local add = math.min(free, remaining)
 							g.credits[#g.credits + 1] = { stockId = slot.stockId, lock = false, add = add }
 							remaining = remaining - add
@@ -136,6 +159,32 @@ function planner.plan(src, dst, requests)
 							remaining = remaining - add
 						end
 					end
+				end
+
+				-- 3. slots that hold one other good: only when the player agreed to delete it
+				for _j, slot in ipairs(dst.slots) do
+					if remaining <= 0 then break end
+					local k = planner.kind(slot)
+					if k ~= "mixed" and slot.count > 0 and planner.slotGood(slot) ~= cargo
+						and contains(slot.holds, cargo) and not claimed[slot.stockId] and slot.capacity > 0 then
+						local other, n = soleOther(slot, cargo)
+						if other then
+							local room = math.min(slot.capacity, remaining)
+							if req.overwrite then
+								claimed[slot.stockId] = true
+								g.credits[#g.credits + 1] = { stockId = slot.stockId, lock = true, add = room,
+									wipe = { cargo = other, amount = n } }
+								g.wipes[#g.wipes + 1] = { stockId = slot.stockId, cargo = other, amount = n }
+								remaining = remaining - room
+							else
+								g.overwritable[#g.overwritable + 1] = { stockId = slot.stockId, cargo = other, amount = n, room = room }
+								remaining = remaining - room -- counted only to size the offer
+							end
+						end
+					end
+				end
+				if not req.overwrite then
+					for _j, o in ipairs(g.overwritable) do remaining = remaining + o.room end
 				end
 
 				g.moved = requested - remaining
@@ -168,14 +217,38 @@ function planner.plan(src, dst, requests)
 	return result
 end
 
---- Whether two plans move the same amounts of the same goods.
+local function wiped(g)
+	local list = {}
+	for _i, w in ipairs(g.wipes or {}) do list[#list + 1] = w.stockId .. ":" .. tostring(w.cargo) .. ":" .. w.amount end
+	return table.concat(list, ",")
+end
+
+--- Whether two plans move the same amounts of the same goods and delete the same goods.
 function planner.same(a, b)
 	if #a.goods ~= #b.goods then return false end
 	for i, g in ipairs(a.goods) do
 		local h = b.goods[i]
 		if h.cargo ~= g.cargo or h.moved ~= g.moved or h.requested ~= g.requested then return false end
+		if wiped(g) ~= wiped(h) then return false end
 	end
 	return true
+end
+
+--- What a plan deletes, per good: { {cargo, amount} } summed over slots, in plan order.
+function planner.deletions(plan)
+	local list, byCargo = {}, {}
+	for _i, g in ipairs(plan.goods) do
+		for _j, w in ipairs(g.wipes or {}) do
+			local d = byCargo[w.cargo]
+			if d == nil then
+				d = { cargo = w.cargo, amount = 0 }
+				byCargo[w.cargo] = d
+				list[#list + 1] = d
+			end
+			d.amount = d.amount + w.amount
+		end
+	end
+	return list
 end
 
 return planner

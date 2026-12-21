@@ -2,6 +2,15 @@
 
 ## v0.1.0 (not uploaded)
 
+Revision 9:
+- A good that fits only in part gets a **Move only N** button that sets the amount to what fits.
+- A destination slot that could take the good but holds one other good can be replaced: the row
+  shows how much more would fit and warns that all of the other good in that slot is deleted.
+  **Replace and delete** uses it, **Don't replace** takes it back. Review lists what will be
+  deleted, and the result says what was deleted. If a later step fails, the slot gets its old good
+  and amount back.
+- The Transfer Stock section now sits right after Stocks, above the Diagram (statistics) section.
+
 Revision 8:
 - The window no longer talks about money: no "No cost" in the footer, review or tooltips, and no
   money line after a transfer.

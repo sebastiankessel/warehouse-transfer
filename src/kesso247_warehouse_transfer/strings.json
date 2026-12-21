@@ -65,7 +65,6 @@
         "The source holds none of it now.": "The source holds none of it now.",
         "{dest} takes {good} only in shared slots. The mod can't fill those.": "{dest} takes {good} only in shared slots. The mod can't fill those.",
         "{dest} has no storage for {good}.": "{dest} has no storage for {good}.",
-        "Every slot for {good} holds another good. Empty one first.": "Every slot for {good} holds another good. Empty one first.",
         "No free space for {good}.": "No free space for {good}.",
         "The game refused the stock command.": "The game refused the stock command.",
         "The game accepted the stock command, but the slot did not show the new amount.": "The game accepted the stock command, but the slot did not show the new amount.",
@@ -78,6 +77,18 @@
         "This game gives mods no command access here.": "This game gives mods no command access here.",
         "This game doesn't give mods the stock command (api.cmd.debug is missing). Debug mode may be off.": "This game doesn't give mods the stock command (api.cmd.debug is missing). Debug mode may be off.",
         "This game has no stock command (makeStockSetCargoAmountCmd is missing).": "This game has no stock command (makeStockSetCargoAmountCmd is missing).",
-        "Warehouse Transfer: move goods between your warehouses.": "Warehouse Transfer: move goods between your warehouses."
+        "Warehouse Transfer: move goods between your warehouses.": "Warehouse Transfer: move goods between your warehouses.",
+        " and ": " and ",
+        "Move only {n}": "Move only {n}",
+        "Replaces {goods} in {dest}. All of it will be deleted.": "Replaces {goods} in {dest}. All of it will be deleted.",
+        "Don't replace": "Don't replace",
+        "{dest} has room for {n} more if you replace the {goods} in its slot. All of that will be deleted.": "{dest} has room for {n} more if you replace the {goods} in its slot. All of that will be deleted.",
+        "Replace and delete": "Replace and delete",
+        "Deleted {n} {good} to make room.": "Deleted {n} {good} to make room.",
+        "WILL BE DELETED": "WILL BE DELETED",
+        "{good}: all {n} in the replaced slot of {dest}.": "{good}: all {n} in the replaced slot of {dest}.",
+        "This can't be undone after the transfer.": "This can't be undone after the transfer.",
+        "Every slot for {good} in {dest} holds another good.": "Every slot for {good} in {dest} holds another good.",
+        "The slot to replace holds other goods than at the review.": "The slot to replace holds other goods than at the review."
     }
 }
