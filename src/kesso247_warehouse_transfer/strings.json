@@ -78,17 +78,19 @@
         "This game doesn't give mods the stock command (api.cmd.debug is missing). Debug mode may be off.": "This game doesn't give mods the stock command (api.cmd.debug is missing). Debug mode may be off.",
         "This game has no stock command (makeStockSetCargoAmountCmd is missing).": "This game has no stock command (makeStockSetCargoAmountCmd is missing).",
         "Warehouse Transfer: move goods between your warehouses.": "Warehouse Transfer: move goods between your warehouses.",
-        " and ": " and ",
         "Move only {n}": "Move only {n}",
-        "Replaces {goods} in {dest}. All of it will be deleted.": "Replaces {goods} in {dest}. All of it will be deleted.",
-        "Don't replace": "Don't replace",
-        "{dest} has room for {n} more if you replace the {goods} in its slot. All of that will be deleted.": "{dest} has room for {n} more if you replace the {goods} in its slot. All of that will be deleted.",
-        "Replace and delete": "Replace and delete",
         "Deleted {n} {good} to make room.": "Deleted {n} {good} to make room.",
-        "WILL BE DELETED": "WILL BE DELETED",
-        "{good}: all {n} in the replaced slot of {dest}.": "{good}: all {n} in the replaced slot of {dest}.",
         "This can't be undone after the transfer.": "This can't be undone after the transfer.",
         "Every slot for {good} in {dest} holds another good.": "Every slot for {good} in {dest} holds another good.",
-        "The slot to replace holds other goods than at the review.": "The slot to replace holds other goods than at the review."
+        "The slot to replace holds other goods than at the review.": "The slot to replace holds other goods than at the review.",
+        "Slot {slot} of {dest} is set to {good} and holds {n}. All {n} {good} will be deleted, and the slot will take {cargo}.": "Slot {slot} of {dest} is set to {good} and holds {n}. All {n} {good} will be deleted, and the slot will take {cargo}.",
+        "Slot {slot} of {dest} is set to {good} and is empty. It will be changed to take {cargo}.": "Slot {slot} of {dest} is set to {good} and is empty. It will be changed to take {cargo}.",
+        "Keep slot {slot} as it is": "Keep slot {slot} as it is",
+        "Slot {slot} could take {n} {cargo}, but it is set to {good} and holds {amount} {good}. Using it deletes all of that {good}.": "Slot {slot} could take {n} {cargo}, but it is set to {good} and holds {amount} {good}. Using it deletes all of that {good}.",
+        "Slot {slot} could take {n} {cargo}, but it is set to {good} (empty). Using it changes the slot to {cargo}.": "Slot {slot} could take {n} {cargo}, but it is set to {good} (empty). Using it changes the slot to {cargo}.",
+        "Use slot {slot}": "Use slot {slot}",
+        "SLOTS THAT CHANGE": "SLOTS THAT CHANGE",
+        "Slot {slot}: delete all {n} {good}, then take {cargo}.": "Slot {slot}: delete all {n} {good}, then take {cargo}.",
+        "Slot {slot}: change from {good} (empty) to {cargo}.": "Slot {slot}: change from {good} (empty) to {cargo}."
     }
 }

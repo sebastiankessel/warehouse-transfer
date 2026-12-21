@@ -2,6 +2,15 @@
 
 ## v0.1.0 (not uploaded)
 
+Revision 10:
+- Fix: slots set to another good were not offered (Grain showed "only in shared slots"). The game
+  reports only the set good for such a slot, so the mod now takes the goods of the warehouse's
+  other slots of the same stock type. The lock command still checks it.
+- Each slot set to another good is offered on its own, with its good and amount: **Use slot N**
+  and **Keep slot N as it is**. Empty slots set to another good are asked about too; the mod no
+  longer changes them silently. Review lists the slots that change.
+- The log lists every slot (type, set good, goods it takes) and the game's stock and cargo commands.
+
 Revision 9:
 - A good that fits only in part gets a **Move only N** button that sets the amount to what fits.
 - A destination slot that could take the good but holds one other good can be replaced: the row

@@ -104,11 +104,12 @@ describe("planner.plan", function()
 		assert.same({ { stockId = 0, lock = false, add = 300 } }, g.credits)
 	end)
 
-	it("switches an empty slot that is locked to another good", function()
+	it("switches an empty slot that is locked to another good once the player chose it", function()
 		local dst = S.warehouse(2, { S.slot(0, { fixed = FUEL, holds = { FUEL, OIL }, capacity = 500 }) })
-		local g = planner.plan(src, dst, { req(OIL, 400) }).goods[1]
+		assert.equal("none", planner.plan(src, dst, { req(OIL, 400) }).goods[1].status)
+		local g = planner.plan(src, dst, { { cargo = OIL, amount = 400, overwrite = { [0] = true } } }).goods[1]
 		assert.equal("ok", g.status)
-		assert.same({ { stockId = 0, lock = true, add = 400 } }, g.credits)
+		assert.same({ { stockId = 0, lock = true, add = 400, wipe = { cargo = FUEL, amount = 0 } } }, g.credits)
 	end)
 
 	it("says when the slots for the good are full", function()
@@ -184,28 +185,60 @@ describe("planner.plan with a slot that holds another good", function()
 	end)
 
 	it("uses the slot and lists what it deletes when the player agreed", function()
-		local p = planner.plan(src, dst, { { cargo = OIL, amount = 400, overwrite = true } })
+		local p = planner.plan(src, dst, { { cargo = OIL, amount = 400, overwrite = { [0] = true } } })
 		local g = p.goods[1]
 		assert.equal("partial", g.status)
 		assert.equal(300, g.moved)
 		assert.same({ { stockId = 0, lock = true, add = 300, wipe = { cargo = FUEL, amount = 120 } } }, g.credits)
 		assert.same({ { cargo = FUEL, amount = 120 } }, planner.deletions(p))
+		assert.same({ { stockId = 0, cargo = FUEL, amount = 120 } }, g.wipes)
 		assert.same({}, g.overwritable)
 	end)
 
 	it("never offers a slot another good of the same plan fills", function()
 		src.slots[2] = S.slot(1, { fixed = FUEL, counts = { [FUEL] = 50 } })
-		local p = planner.plan(src, dst, { req(FUEL, 50), { cargo = OIL, amount = 100, overwrite = true } })
+		local p = planner.plan(src, dst, { req(FUEL, 50), { cargo = OIL, amount = 100, overwrite = { [0] = true } } })
 		assert.equal("ok", p.goods[1].status)
 		assert.equal("none", p.goods[2].status)
 		assert.same({}, p.goods[2].wipes)
 	end)
 
 	it("sees a change in what a plan deletes", function()
-		local a = planner.plan(src, dst, { { cargo = OIL, amount = 100, overwrite = true } })
+		local a = planner.plan(src, dst, { { cargo = OIL, amount = 100, overwrite = { [0] = true } } })
 		dst.slots[1].counts[FUEL] = 150
 		dst.slots[1].count = 150
-		local b = planner.plan(src, dst, { { cargo = OIL, amount = 100, overwrite = true } })
+		local b = planner.plan(src, dst, { { cargo = OIL, amount = 100, overwrite = { [0] = true } } })
 		assert.is_false(planner.same(a, b))
+	end)
+end)
+
+describe("planner.plan with slots set to another good", function()
+	local src
+	before_each(function()
+		src = S.warehouse(1, { S.slot(0, { fixed = GRAIN, capacity = 2000, counts = { [GRAIN] = 64 } }) })
+	end)
+
+	it("offers each slot on its own, with its good and amount, and uses only the chosen one", function()
+		local dst = S.warehouse(2, {
+			S.slot(0, { fixed = FUEL, holds = { FUEL, GRAIN }, capacity = 100, counts = { [FUEL] = 30 } }),
+			S.slot(1, { fixed = OIL, holds = { OIL, GRAIN }, capacity = 100 }),
+			S.slot(2, { mixed = true, holds = { GRAIN, STONE } }),
+		})
+		local g = planner.plan(src, dst, { req(GRAIN, 64) }).goods[1]
+		assert.equal("occupied", g.reason)
+		assert.same({ { stockId = 0, cargo = FUEL, amount = 30, room = 64 }, { stockId = 1, cargo = OIL, amount = 0, room = 64 } },
+			g.overwritable)
+		g = planner.plan(src, dst, { { cargo = GRAIN, amount = 64, overwrite = { [1] = true } } }).goods[1]
+		assert.equal("ok", g.status)
+		assert.same({ { stockId = 1, cargo = OIL, amount = 0 } }, g.wipes)
+		assert.same({}, g.overwritable)
+	end)
+
+	it("never changes an empty slot set to another good without asking", function()
+		local dst = S.warehouse(2, { S.slot(0, { fixed = OIL, holds = { OIL, GRAIN }, capacity = 100 }) })
+		local g = planner.plan(src, dst, { req(GRAIN, 64) }).goods[1]
+		assert.equal("none", g.status)
+		assert.same({}, g.credits)
+		assert.equal(1, #g.overwritable)
 	end)
 end)

@@ -89,7 +89,12 @@ amounts and the destination. The transfer is free. The mod does not move goods t
      without a lock.
    - Configurable, not fixed: the list has more than one good. The mod can use it only when it is
      empty. The mod locks it to the good first.
-3. The mod never changes the type of a slot that holds a different good.
+3. The mod changes the type of a slot that is set to (or holds) a different good only when the
+   player selects that slot ("Use slot N"). The window shows the good and its amount first. The
+   lock deletes that good.
+4. The game reports only the set good for a slot that is set to a good. The mod adds the goods of
+   the other slots of the same stock `type` in the warehouse. The lock command rejects a good the
+   slot does not take; the executor checks the lock.
 
 ## 5. Transfer algorithm
 

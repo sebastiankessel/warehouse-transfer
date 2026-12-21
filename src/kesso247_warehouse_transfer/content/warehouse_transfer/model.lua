@@ -5,7 +5,10 @@
 --   { entity, construction, stockList, name, slots = { slot, ... } }
 -- A slot:
 --   { stockId (0-based), mixed (bool), capacity, fixed (cargo id or nil), holds (cargo ids),
---     count (all units), counts (cargo id -> units) }
+--     count (all units), counts (cargo id -> units), type (the engine's stock type),
+--     borrowed (bool: holds came from other slots of the same type, see readSlots) }
+local log = require("kesso247_warehouse_transfer::/warehouse_transfer/log.lua")
+
 local model = {}
 
 --- A 1-based Lua list from an engine array (a table or an indexable userdata).
@@ -90,6 +93,7 @@ function model.readSlots(stockList)
 			mixed = s.mixedTypes == true,
 			capacity = tonumber(s.capacity) or 0,
 			fixed = model.cargoId(s.cargoType),
+			type = s.type,
 			holds = {},
 			counts = {},
 		}
@@ -101,11 +105,36 @@ function model.readSlots(stockList)
 			end
 		end
 		if slot.fixed and not contains(slot.holds, slot.fixed) then slot.holds[#slot.holds + 1] = slot.fixed end
-		slot.count = model.countAll(stockList, stockId) or 0
-		for _j, cargo in ipairs(slot.holds) do
-			slot.counts[cargo] = model.countFor(stockList, stockId, cargo) or 0
-		end
 		slots[#slots + 1] = slot
+	end
+	-- A slot that is fixed to a good reports only that good (seen in game: a slot fixed to another
+	-- good did not list Grain, though the game lets the player set it to Grain). Such a slot gets the
+	-- goods of the other slots of the same stock type. The lock command still has the last word: it
+	-- works only for goods the slot really takes, and the executor checks it.
+	for _i, slot in ipairs(slots) do
+		if slot.fixed and not slot.mixed and #slot.holds <= 1 and slot.type ~= nil then
+			for _j, other in ipairs(slots) do
+				if other ~= slot and other.type == slot.type then
+					for _k, cargo in ipairs(other.holds) do
+						if not contains(slot.holds, cargo) then
+							slot.holds[#slot.holds + 1] = cargo
+							slot.borrowed = true
+						end
+					end
+				end
+			end
+		end
+	end
+	for _i, slot in ipairs(slots) do
+		slot.count = model.countAll(stockList, slot.stockId) or 0
+		for _j, cargo in ipairs(slot.holds) do
+			slot.counts[cargo] = model.countFor(stockList, slot.stockId, cargo) or 0
+		end
+		local names = {}
+		for _j, cargo in ipairs(slot.holds) do names[#names + 1] = tostring(cargo) end
+		log.once(string.format("stock list %s slot %d: type %s, fixed %s, mixed %s, capacity %s, takes [%s]%s",
+			tostring(stockList), slot.stockId, tostring(slot.type), tostring(slot.fixed), tostring(slot.mixed),
+			tostring(slot.capacity), table.concat(names, ","), slot.borrowed and " (borrowed from same type)" or ""))
 	end
 	return slots
 end

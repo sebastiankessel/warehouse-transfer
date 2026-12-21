@@ -35,7 +35,7 @@ function mock.reset()
 				getStockCountForCargoType = function(sl, sid, cargo) return world.store[sl][sid].n[cargo] or 0 end,
 			} },
 			util = {
-				stock = { getStockCargoTypes = function(sl, sid) return world.store[sl][sid].holds end },
+				stock = { getStockCargoTypes = function(sl, sid) return world.store[sl][sid].reports or world.store[sl][sid].holds end },
 				getEntityName = function(e) return world.names[e] end,
 				getPlayer = function() return 7 end,
 				finance = { getPlayersBalance = function() return world.money end },
@@ -85,8 +85,9 @@ function mock.warehouse(entity, name, slots, owner)
 	for i, s in ipairs(slots) do
 		local holds = s.holds or { s.fixed }
 		stocks[i] = { cargoType = s.fixed and resName(s.fixed) or -1, mixedTypes = s.mixed == true,
-			capacity = s.capacity or 1000, type = 2 }
-		store[i - 1] = { fixed = s.fixed, holds = holds, n = s.n or {} }
+			capacity = s.capacity or 1000, type = s.type or 2 }
+		-- reports: what getStockCargoTypes answers, if not holds (the game answers only the fixed good)
+		store[i - 1] = { fixed = s.fixed, holds = holds, reports = s.reports, n = s.n or {} }
 	end
 	world.components[entity] = {
 		[CT.WAREHOUSE] = { construction = entity + 1, stockList = entity },

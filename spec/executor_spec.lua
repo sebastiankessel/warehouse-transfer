@@ -64,7 +64,7 @@ describe("executor.run with a slot the player agreed to overwrite", function()
 	end)
 
 	it("deletes the other good, sets the slot and moves the good", function()
-		local plan = planner.plan(src, dst, { { cargo = OIL, amount = 80, overwrite = true } })
+		local plan = planner.plan(src, dst, { { cargo = OIL, amount = 80, overwrite = { [0] = true } } })
 		local r = run(plan, src, dst, fakeGame(store)).results[1]
 		assert.is_true(r.ok)
 		assert.equal(80, r.moved)
@@ -76,7 +76,7 @@ describe("executor.run with a slot the player agreed to overwrite", function()
 	end)
 
 	it("puts the other good back when a later step fails", function()
-		local plan = planner.plan(src, dst, { { cargo = OIL, amount = 80, overwrite = true } })
+		local plan = planner.plan(src, dst, { { cargo = OIL, amount = 80, overwrite = { [0] = true } } })
 		-- set 1 credits, set 2 (debit) refused, then undo
 		local deps = fakeGame(store, { refuse = function(kind, n) return kind == "set" and n == 2 end })
 		local r = run(plan, src, dst, deps).results[1]
@@ -89,7 +89,7 @@ describe("executor.run with a slot the player agreed to overwrite", function()
 	end)
 
 	it("stops when the slot holds something else than at the review", function()
-		local plan = planner.plan(src, dst, { { cargo = OIL, amount = 80, overwrite = true } })
+		local plan = planner.plan(src, dst, { { cargo = OIL, amount = 80, overwrite = { [0] = true } } })
 		store[2][0].n[OIL] = 5
 		local r = run(plan, src, dst, fakeGame(store)).results[1]
 		assert.equal("slot_changed", r.problem)

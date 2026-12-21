@@ -1,7 +1,7 @@
 # Testing Warehouse Transfer in the game
 
-Build 0.1.0, revision 9. Nobody has run this build in the game yet. It was written and tested
-offline only (65 specs with stand-ins for the engine and the GUI). Use a throwaway save.
+Build 0.1.0, revision 10. Nobody has run this build in the game yet. It was written and tested
+offline only (68 specs with stand-ins for the engine and the GUI). Use a throwaway save.
 
 ## Setup
 
@@ -103,3 +103,8 @@ consoles. Tell me, and I'll change the description.
 - 2026-12-21, revision 8: Seb asked for Move only (set the amount to what fits), for replacing a slot
   that holds another good (with a warning that it is deleted), and for the section right after
   Stocks. All in revision 9.
+- 2026-12-21, revision 9: Grain into Bideford Warehouse North said "only in shared slots", though two
+  slots set to other goods take Grain in the game. Seb asked to pick each slot, with its good and
+  amount shown. Revision 10. Seb also asked whether the warehouse loaded in / loaded out numbers can
+  count the transfer: no known command does that; revision 10 logs the game's stock and cargo
+  commands to check.

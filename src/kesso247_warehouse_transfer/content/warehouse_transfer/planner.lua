@@ -76,9 +76,15 @@ function planner.slotSummary(m)
 	return { usable = usable, free = free }
 end
 
---- The one other good a slot holds, and how much, when it holds exactly one good that isn't
--- `cargo`; else nil. Such a slot can be set to `cargo`, which deletes what it holds.
+--- The one other good a slot is set to or holds, and how much of it, when the slot can be given to
+-- `cargo` by deleting that good; else nil. A slot fixed to another good counts even when empty
+-- (setting its type is a change the player has to agree to as well).
 local function soleOther(slot, cargo)
+	if slot.fixed and slot.fixed ~= cargo then
+		local n = countOf(slot, slot.fixed)
+		if n ~= slot.count then return nil end -- holds a good it isn't fixed to: leave it alone
+		return slot.fixed, n
+	end
 	local other, n = nil, 0
 	for c, units in pairs(slot.counts or {}) do
 		if units > 0 then
@@ -91,14 +97,14 @@ local function soleOther(slot, cargo)
 end
 
 --- Plans a transfer. `requests` = { {cargo, amount, overwrite}, ... } in the order to handle them.
--- overwrite = true lets the good take slots that hold one other good; the plan then deletes that
--- good (credit.wipe and good.wipes).
+-- overwrite = { [stockId] = true }: destination slots the player agreed to give to this good, though
+-- they are set to or hold another good. The plan deletes that good (credit.wipe and good.wipes).
 -- Returns { goods = { good, ... }, moving, problems }, where a good is
 --   { cargo, requested, moved, status = "ok"|"partial"|"none", reason, credits, debits }
 --   credits = { {stockId, lock (bool), add, wipe = {cargo, amount} or nil} } on the destination
---   overwritable = { {stockId, cargo, amount, room} }: slots that would take the rest after
---     deleting the one other good they hold (only when overwrite is off and some does not fit)
---   wipes = { {stockId, cargo, amount} }: what the plan deletes (only when overwrite is on)
+--   overwritable = { {stockId, cargo, amount, room} }: slots the player can agree to give to this
+--     good; room = how much more would move then (only while some does not fit)
+--   wipes = { {stockId, cargo, amount} }: what the plan deletes, in the slots the player chose
 --   debits  = { {stockId, take} } on the source
 -- Reasons: "same", "not_in_source", "partial", "mixed_only", "no_storage", "occupied", "full".
 function planner.plan(src, dst, requests)
@@ -147,8 +153,7 @@ function planner.plan(src, dst, requests)
 				-- 2. empty slots that take this good after a lock (never one holding another good)
 				for _j, slot in ipairs(dst.slots) do
 					local k = planner.kind(slot)
-					local lockable = (k == "configurable" or (k == "fixed" and slot.fixed ~= cargo))
-						and slot.count == 0 and contains(slot.holds, cargo)
+					local lockable = k == "configurable" and slot.count == 0 and contains(slot.holds, cargo)
 					if lockable then
 						if claimed[slot.stockId] then
 							blocked = true
@@ -161,30 +166,35 @@ function planner.plan(src, dst, requests)
 					end
 				end
 
-				-- 3. slots that hold one other good: only when the player agreed to delete it
+				-- 3. slots set to (or holding) one other good: only the ones the player chose; the
+				-- others are offered while some of the good does not fit
+				local chosen = type(req.overwrite) == "table" and req.overwrite or {}
+				local offers = {}
 				for _j, slot in ipairs(dst.slots) do
-					if remaining <= 0 then break end
 					local k = planner.kind(slot)
-					if k ~= "mixed" and slot.count > 0 and planner.slotGood(slot) ~= cargo
-						and contains(slot.holds, cargo) and not claimed[slot.stockId] and slot.capacity > 0 then
+					if k ~= "mixed" and planner.slotGood(slot) ~= cargo and contains(slot.holds, cargo)
+						and not claimed[slot.stockId] and slot.capacity > 0 and (slot.fixed or slot.count > 0) then
 						local other, n = soleOther(slot, cargo)
 						if other then
-							local room = math.min(slot.capacity, remaining)
-							if req.overwrite then
+							blocked = true
+							if chosen[slot.stockId] and remaining > 0 then
+								local add = math.min(slot.capacity, remaining)
 								claimed[slot.stockId] = true
-								g.credits[#g.credits + 1] = { stockId = slot.stockId, lock = true, add = room,
+								g.credits[#g.credits + 1] = { stockId = slot.stockId, lock = true, add = add,
 									wipe = { cargo = other, amount = n } }
 								g.wipes[#g.wipes + 1] = { stockId = slot.stockId, cargo = other, amount = n }
-								remaining = remaining - room
-							else
-								g.overwritable[#g.overwritable + 1] = { stockId = slot.stockId, cargo = other, amount = n, room = room }
-								remaining = remaining - room -- counted only to size the offer
+								remaining = remaining - add
+							elseif not chosen[slot.stockId] then
+								offers[#offers + 1] = { stockId = slot.stockId, cargo = other, amount = n, capacity = slot.capacity }
 							end
 						end
 					end
 				end
-				if not req.overwrite then
-					for _j, o in ipairs(g.overwritable) do remaining = remaining + o.room end
+				if remaining > 0 then
+					for _j, o in ipairs(offers) do
+						g.overwritable[#g.overwritable + 1] = { stockId = o.stockId, cargo = o.cargo, amount = o.amount,
+							room = math.min(o.capacity, remaining) }
+					end
 				end
 
 				g.moved = requested - remaining

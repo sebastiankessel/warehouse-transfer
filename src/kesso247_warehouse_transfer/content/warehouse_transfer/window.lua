@@ -302,21 +302,9 @@ local function requestsOf(goods, amounts, overwrite)
 	local list = {}
 	for _i, g in ipairs(goods) do
 		local n = amountOf(g, amounts)
-		if n > 0 then list[#list + 1] = { cargo = g.cargo, amount = n, overwrite = (overwrite or {})[g.cargo] == true } end
+		if n > 0 then list[#list + 1] = { cargo = g.cargo, amount = n, overwrite = (overwrite or {})[g.cargo] } end
 	end
 	return list
-end
-
---- The goods a list of slots holds, summed: "120 Fuel" or "120 Fuel and 40 Oil".
-local function goodsText(list)
-	local byCargo, order = {}, {}
-	for _i, w in ipairs(list) do
-		if byCargo[w.cargo] == nil then byCargo[w.cargo] = 0; order[#order + 1] = w.cargo end
-		byCargo[w.cargo] = byCargo[w.cargo] + w.amount
-	end
-	local parts = {}
-	for _i, cargo in ipairs(order) do parts[#parts + 1] = fmt(byCargo[cargo]) .. " " .. model.cargoName(cargo) end
-	return table.concat(parts, tr(" and "))
 end
 
 local function sortByName(list, nameOf)
@@ -342,19 +330,35 @@ local function goodStatus(g, destName, actions)
 	else
 		lines[#lines + 1] = text(wrap(tr(REASONS[g.reason] or "Does not fit.", { dest = destName, good = name }), WRAP), RED)
 	end
-	if #(g.wipes or {}) > 0 then
-		lines[#lines + 1] = text(wrap(tr("Replaces {goods} in {dest}. All of it will be deleted.",
-			{ goods = goodsText(g.wipes), dest = destName }), WRAP), RED)
-		if #buttons > 0 then buttons[#buttons + 1] = gap(8, 1) end
-		buttons[#buttons + 1] = button(tr("Don't replace"),
-			function() actions.overwrite(false) end, { width = 200 })
-	elseif #(g.overwritable or {}) > 0 then
-		local room = 0
-		for _i, o in ipairs(g.overwritable) do room = room + o.room end
-		lines[#lines + 1] = text(wrap(tr("{dest} has room for {n} more if you replace the {goods} in its slot. All of that will be deleted.",
-			{ dest = destName, n = fmt(room), goods = goodsText(g.overwritable) }), WRAP), AMBER)
-		if #buttons > 0 then buttons[#buttons + 1] = gap(8, 1) end
-		buttons[#buttons + 1] = button(tr("Replace and delete"), function() actions.overwrite(true) end, { width = 200 })
+	if #buttons > 0 then
+		lines[#lines + 1] = gap(1, 4)
+		lines[#lines + 1] = hbox(buttons)
+		buttons = {}
+	end
+	-- slots set to another good: one line and one button each, so the player picks the slots
+	for _i, w in ipairs(g.wipes or {}) do
+		local what = w.amount > 0
+			and tr("Slot {slot} of {dest} is set to {good} and holds {n}. All {n} {good} will be deleted, and the slot will take {cargo}.",
+				{ slot = w.stockId + 1, dest = destName, good = model.cargoName(w.cargo), n = fmt(w.amount), cargo = name })
+			or tr("Slot {slot} of {dest} is set to {good} and is empty. It will be changed to take {cargo}.",
+				{ slot = w.stockId + 1, dest = destName, good = model.cargoName(w.cargo), cargo = name })
+		lines[#lines + 1] = gap(1, 6)
+		lines[#lines + 1] = text(wrap(what, WRAP), RED)
+		lines[#lines + 1] = gap(1, 4)
+		lines[#lines + 1] = button(tr("Keep slot {slot} as it is", { slot = w.stockId + 1 }),
+			function() actions.overwrite(w.stockId, false) end, { width = 240 })
+	end
+	for _i, o in ipairs(g.overwritable or {}) do
+		local what = o.amount > 0
+			and tr("Slot {slot} could take {n} {cargo}, but it is set to {good} and holds {amount} {good}. Using it deletes all of that {good}.",
+				{ slot = o.stockId + 1, n = fmt(o.room), cargo = name, good = model.cargoName(o.cargo), amount = fmt(o.amount) })
+			or tr("Slot {slot} could take {n} {cargo}, but it is set to {good} (empty). Using it changes the slot to {cargo}.",
+				{ slot = o.stockId + 1, n = fmt(o.room), cargo = name, good = model.cargoName(o.cargo) })
+		lines[#lines + 1] = gap(1, 6)
+		lines[#lines + 1] = text(wrap(what, WRAP), AMBER)
+		lines[#lines + 1] = gap(1, 4)
+		lines[#lines + 1] = button(tr("Use slot {slot}", { slot = o.stockId + 1 }),
+			function() actions.overwrite(o.stockId, true) end, { width = 240 })
 	end
 	if #buttons > 0 then
 		lines[#lines + 1] = gap(1, 4)
@@ -492,7 +496,9 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 					movedGoods = movedGoods + 1
 					list[#list + 1] = withIcon(r.cargo, text(tr("{good}: moved {n}.", { good = name, n = fmt(r.moved) }), GREEN))
 					for _j, d in ipairs(r.deleted or {}) do
-						list[#list + 1] = text(tr("Deleted {n} {good} to make room.", { n = fmt(d.amount), good = model.cargoName(d.cargo) }), MUTED)
+						if d.amount > 0 then
+							list[#list + 1] = text(tr("Deleted {n} {good} to make room.", { n = fmt(d.amount), good = model.cargoName(d.cargo) }), MUTED)
+						end
 					end
 				else
 					list[#list + 1] = withIcon(r.cargo, text(wrap(tr("{good}: not moved. {why}", { good = name, why = problemText(r.problem) }), 104), RED))
@@ -567,12 +573,19 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 				list[#list + 1] = block({ size = { WIN_W - 60, -1 }, backgroundColor = PANEL, padding = { 8, 10, 8, 10 } }, vbox(wont))
 				list[#list + 1] = gap(1, 10)
 			end
-			local deletions = planner.deletions(plan)
-			if #deletions > 0 then
-				local del = { text(tr("WILL BE DELETED"), RED), gap(1, 4) }
-				for _i, d in ipairs(deletions) do
-					del[#del + 1] = withIcon(d.cargo, text(tr("{good}: all {n} in the replaced slot of {dest}.",
-						{ good = model.cargoName(d.cargo), n = fmt(d.amount), dest = dst.name }), RED))
+			local changes = {}
+			for _i, g in ipairs(plan.goods) do
+				for _j, w in ipairs(g.wipes or {}) do changes[#changes + 1] = { w = w, cargo = g.cargo } end
+			end
+			if #changes > 0 then
+				local del = { text(tr("SLOTS THAT CHANGE"), RED), gap(1, 4) }
+				for _i, c in ipairs(changes) do
+					local line = c.w.amount > 0
+						and tr("Slot {slot}: delete all {n} {good}, then take {cargo}.",
+							{ slot = c.w.stockId + 1, n = fmt(c.w.amount), good = model.cargoName(c.w.cargo), cargo = model.cargoName(c.cargo) })
+						or tr("Slot {slot}: change from {good} (empty) to {cargo}.",
+							{ slot = c.w.stockId + 1, good = model.cargoName(c.w.cargo), cargo = model.cargoName(c.cargo) })
+					del[#del + 1] = withIcon(c.w.cargo, text(line, RED))
 				end
 				del[#del + 1] = gap(1, 4)
 				del[#del + 1] = text(tr("This can't be undone after the transfer."), RED)
@@ -705,10 +718,13 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 					if plan and planByCargo[cargo] then
 						row[#row + 1] = goodStatus(planByCargo[cargo], dst.name, {
 							fit = function(n) setAmount(cargo, n) end,
-							overwrite = function(on)
+							overwrite = function(stockId, on)
 								local copy = {}
 								for k, v in pairs(owCargos) do copy[k] = v end
-								copy[cargo] = on or nil
+								local slots = {}
+								for k, v in pairs(copy[cargo] or {}) do slots[k] = v end
+								slots[stockId] = on or nil
+								copy[cargo] = next(slots) and slots or nil
 								overwrite:set({ dest = dstEntity, cargos = copy })
 							end,
 						})
