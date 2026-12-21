@@ -1,6 +1,6 @@
 # Changelog
 
-## v1.0.0 (revision 27)
+## v1.0.0 (revision 27, 2026-12-21)
 
 - First release.
 - Move goods from one of your warehouses to another, at no cost.
