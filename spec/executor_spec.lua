@@ -1,0 +1,172 @@
+local executor = require("kesso247_warehouse_transfer::/warehouse_transfer/executor.lua")
+local planner = require("kesso247_warehouse_transfer::/warehouse_transfer/planner.lua")
+local S = require("slots")
+
+local GRAIN, FUEL, OIL = 1, 10, 11
+
+--- An in-memory game: store[stockList][stockId] = { fixed, n = { cargo -> units } }.
+-- opts.refuse(kind, n) -> true refuses the n-th command of that kind ("set" or "lock");
+-- opts.noEffect(kind, n) -> true answers success but changes nothing (a silently ignored command).
+local function fakeGame(store, opts)
+	opts = opts or {}
+	local calls = { set = 0, lock = 0 }
+	local sent = {}
+	local deps = {}
+	function deps.makeSet(sl, sid, amount, cargo)
+		return { kind = "set", sl = sl, sid = sid, amount = amount, cargo = cargo }
+	end
+	function deps.makeLock(sl, sid, cargo)
+		return { kind = "lock", sl = sl, sid = sid, cargo = cargo }
+	end
+	function deps.send(cmd, callback)
+		calls[cmd.kind] = calls[cmd.kind] + 1
+		local n = calls[cmd.kind]
+		sent[#sent + 1] = cmd
+		if opts.refuse and opts.refuse(cmd.kind, n) then callback(false) return end
+		if not (opts.noEffect and opts.noEffect(cmd.kind, n)) then
+			local slot = store[cmd.sl][cmd.sid]
+			if cmd.kind == "lock" then
+				slot.fixed = cmd.cargo
+				slot.n = {}
+			else
+				local cargo = slot.fixed or cmd.cargo
+				slot.n[cargo] = cmd.amount
+			end
+		end
+		callback(true)
+	end
+	function deps.count(sl, sid, cargo) return store[sl][sid].n[cargo] or 0 end
+	function deps.countAll(sl, sid)
+		local t = 0
+		for _, v in pairs(store[sl][sid].n) do t = t + v end
+		return t
+	end
+	function deps.fixed(sl, sid) return store[sl][sid].fixed end
+	function deps.balance() return 1000 end
+	return deps, sent
+end
+
+local function run(plan, src, dst, deps)
+	local summary
+	executor.run(plan, src, dst, deps, nil, function(s) summary = s end)
+	return summary
+end
+
+describe("executor.run", function()
+	local src, dst, store
+	before_each(function()
+		src = S.warehouse(1, {
+			S.slot(0, { fixed = GRAIN, counts = { [GRAIN] = 120 } }),
+			S.slot(1, { fixed = OIL, counts = { [OIL] = 50 } }),
+		})
+		dst = S.warehouse(2, {
+			S.slot(0, { fixed = GRAIN, capacity = 100, counts = { [GRAIN] = 30 } }),
+			S.slot(1, { holds = { FUEL, OIL }, capacity = 500 }),
+		})
+		store = {
+			[1] = { [0] = { fixed = GRAIN, n = { [GRAIN] = 120 } }, [1] = { fixed = OIL, n = { [OIL] = 50 } } },
+			[2] = { [0] = { fixed = GRAIN, n = { [GRAIN] = 30 } }, [1] = { fixed = nil, n = {} } },
+		}
+	end)
+
+	it("credits the destination first, then debits the source", function()
+		local plan = planner.plan(src, dst, { { cargo = GRAIN, amount = 70 } })
+		local deps, sent = fakeGame(store)
+		local summary = run(plan, src, dst, deps)
+		assert.is_true(summary.results[1].ok)
+		assert.equal(70, summary.results[1].moved)
+		assert.equal(100, store[2][0].n[GRAIN])
+		assert.equal(50, store[1][0].n[GRAIN])
+		assert.equal(2, sent[1].sl)
+		assert.equal(1, sent[2].sl)
+		assert.equal(1000, summary.moneyBefore)
+		assert.equal(1000, summary.moneyAfter)
+	end)
+
+	it("locks an empty configurable slot before it fills it", function()
+		local plan = planner.plan(src, dst, { { cargo = OIL, amount = 50 } })
+		local deps, sent = fakeGame(store)
+		local summary = run(plan, src, dst, deps)
+		assert.is_true(summary.results[1].ok)
+		assert.equal("lock", sent[1].kind)
+		assert.equal(OIL, store[2][1].fixed)
+		assert.equal(50, store[2][1].n[OIL])
+		assert.equal(0, store[1][1].n[OIL])
+	end)
+
+	it("stops without debiting when the game refuses the stock command", function()
+		local plan = planner.plan(src, dst, { { cargo = GRAIN, amount = 70 } })
+		local deps = fakeGame(store, { refuse = function(kind) return kind == "set" end })
+		local r = run(plan, src, dst, deps).results[1]
+		assert.is_false(r.ok)
+		assert.equal("refused", r.problem)
+		assert.equal(0, r.moved)
+		assert.equal(120, store[1][0].n[GRAIN])
+		assert.equal(30, store[2][0].n[GRAIN])
+	end)
+
+	it("treats a command that changes nothing as refused", function()
+		local plan = planner.plan(src, dst, { { cargo = GRAIN, amount = 70 } })
+		local deps = fakeGame(store, { noEffect = function(kind) return kind == "set" end })
+		local r = run(plan, src, dst, deps).results[1]
+		assert.equal("no_effect", r.problem)
+		assert.equal(120, store[1][0].n[GRAIN])
+	end)
+
+	it("undoes the credit when the debit is refused", function()
+		local plan = planner.plan(src, dst, { { cargo = GRAIN, amount = 70 } })
+		local deps = fakeGame(store, { refuse = function(kind, n) return kind == "set" and n == 2 end })
+		local r = run(plan, src, dst, deps).results[1]
+		assert.is_false(r.ok)
+		assert.equal(30, store[2][0].n[GRAIN])
+		assert.equal(120, store[1][0].n[GRAIN])
+		assert.equal(0, #r.undoFailed)
+	end)
+
+	it("reports an undo that fails", function()
+		local plan = planner.plan(src, dst, { { cargo = GRAIN, amount = 70 } })
+		-- set 1 credits, set 2 (debit) refused, set 3 (undo) refused
+		local deps = fakeGame(store, { refuse = function(kind, n) return kind == "set" and n >= 2 end })
+		local r = run(plan, src, dst, deps).results[1]
+		assert.equal(1, #r.undoFailed)
+		assert.same({ side = "destination", stockId = 0, expected = 30 }, r.undoFailed[1])
+		assert.is_nil(r.moved)
+	end)
+
+	it("stops a good when its lock has no effect", function()
+		local plan = planner.plan(src, dst, { { cargo = OIL, amount = 50 } })
+		local deps = fakeGame(store, { noEffect = function(kind) return kind == "lock" end })
+		local r = run(plan, src, dst, deps).results[1]
+		assert.equal("lock_no_effect", r.problem)
+		assert.equal(50, store[1][1].n[OIL])
+	end)
+
+	it("fills only the space that is left when the slot filled up meanwhile", function()
+		local plan = planner.plan(src, dst, { { cargo = GRAIN, amount = 70 } })
+		store[2][0].n[GRAIN] = 90 -- a truck delivered 60 after the review
+		local deps = fakeGame(store)
+		local r = run(plan, src, dst, deps).results[1]
+		assert.is_true(r.ok)
+		assert.equal(10, r.moved)
+		assert.equal(100, store[2][0].n[GRAIN])
+		assert.equal(110, store[1][0].n[GRAIN])
+	end)
+
+	it("moves every good of the plan, one after the other", function()
+		local plan = planner.plan(src, dst, { { cargo = GRAIN, amount = 70 }, { cargo = OIL, amount = 50 } })
+		local deps = fakeGame(store)
+		local summary = run(plan, src, dst, deps)
+		assert.equal(2, #summary.results)
+		assert.is_true(summary.results[1].ok)
+		assert.is_true(summary.results[2].ok)
+	end)
+
+	it("reports a missing debug command", function()
+		local saved = api
+		api = { cmd = {} } -- luacheck: ignore 121
+		assert.equal("no_debug", executor.commandProblem())
+		api = { cmd = { debug = { makeStockSetCargoAmountCmd = function() end } } } -- luacheck: ignore 121
+		assert.is_nil(executor.commandProblem())
+		api = saved -- luacheck: ignore 121
+	end)
+end)

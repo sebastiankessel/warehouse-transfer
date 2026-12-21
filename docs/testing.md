@@ -1,0 +1,76 @@
+# Testing Warehouse Transfer in the game
+
+Build 0.1.0, revision 1. Nobody has run this build in the game yet. It was written and tested
+offline only (47 specs with stand-ins for the engine and the GUI). Use a throwaway save.
+
+## Setup
+
+1. Load a save with at least two of your warehouses that hold goods. Save it under a new name, for
+   example `wt-test`. Use only that copy.
+2. Unzip `kesso247_warehouse_transfer.zip` into
+   `~/Library/Application Support/Steam/userdata/<steam id>/3493540/local/staging_area/`.
+   You get the folder `staging_area/kesso247_warehouse_transfer/`.
+3. Turn debug mode **off** (Settings → Advanced). Test A needs it off.
+4. Turn on Warehouse Transfer in the mod list of `wt-test` and load the save.
+5. Pause the game before each transfer. The mod reads the stock, and a running game changes it.
+
+## A. The open question: does the stock command work with debug mode off?
+
+- [ ] A1. The save loads. If the game refuses the mod, copy the error text.
+- [ ] A2. In `crash_dump/stdout.txt`, find the lines that start with `[kesso247_warehouse_transfer]`.
+      They appear after you see the mod button for the first time. Copy them. They say:
+      `stock command: available` or `NOT available (...)`, the warehouse extension points, and
+      whether the warehouse card is registered.
+- [ ] A3. Open one of your warehouses. A **Transfer stock** card shows below Stocks and Diagram.
+      A **Transfer** button also shows in the mod buttons at the top of the screen.
+- [ ] A4. Press Transfer stock. If red text says "This game doesn't give mods the stock command",
+      the command is missing with debug mode off. Write that down and go to B.
+- [ ] A5. Otherwise select one good, type a small amount (10), select a destination that fits,
+      press Review transfer, then Transfer. Write down the result text:
+      "Moved 1 good(s)", "The game refused the stock command", or "accepted the stock command,
+      but the amount did not change".
+- [ ] A6. Open both warehouse windows. The destination has 10 more, the source has 10 less.
+      The result says "Your money did not change".
+- [ ] A7. Save, then load the save again. The new amounts stay.
+
+## B. The same with debug mode on
+
+Do this only if A4 or A5 failed.
+
+- [ ] B1. Turn debug mode on, load `wt-test`, and do A4 to A7 again.
+
+If the mod works only with debug mode on, the mod description must say so, and the mod can't go to
+consoles. Tell me, and I'll change the description.
+
+## C. The rules (with whichever mode works)
+
+- [ ] C1. Partial fit: ask for more than the free space. The row says "Only X of Y fit" in amber.
+      Review shows Will move and Won't move. Transfer what fits moves only X.
+- [ ] C2. No storage: select a good that the destination has no slot for. The row says
+      "<warehouse> has no storage for <good>".
+- [ ] C3. Occupied: a destination whose only slot for the good holds a different good. The row says
+      "Every slot for <good> holds another good".
+- [ ] C4. Lock: a destination with an empty slot that takes several goods. After the transfer, that
+      slot holds the good, and nothing else in the destination changed.
+- [ ] C5. Shared slots: a warehouse whose goods sit in a shared (mixed) slot. A grey line says the
+      mod can't move them. They are not in the list.
+- [ ] C6. Pick on map: press Pick on map, then click a warehouse on the map. The window says
+      "Picked <name> on the map". Write down if the transfer window stayed open, and if the
+      clicked warehouse opened its own window.
+- [ ] C7. The Transfer button at the top opens the window with a list of sources. Picking a source
+      shows its goods.
+- [ ] C8. Quality: look at the quality or age of the moved goods at the destination. The warning
+      says they may not carry over. Write down what really happens.
+- [ ] C9. Look and feel: write down anything that is cut off, overlaps, is too big for the
+      screen, or has wrong colours. The layout was built without the game, so expect some of this.
+
+## What to send me
+
+1. The `[kesso247_warehouse_transfer]` lines from `stdout.txt` (copy the file before you start the
+   game again).
+2. A screenshot of the transfer window and of the confirm view.
+3. Your notes for A4 to A7, B1 (if you did it), C6 and C8.
+
+## Findings
+
+None yet.

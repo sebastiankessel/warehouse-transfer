@@ -1,0 +1,140 @@
+-- Renders the window with stand-ins for the game's GUI and engine, and clicks through a transfer.
+-- This checks the Lua runs and the flow holds together; it says nothing about how the game draws it.
+local mock = require("mock_game")
+mock.reset()
+
+local GRAIN, FUEL, OIL, COAL = 1, 10, 11, 12
+
+local function world()
+	mock.reset()
+	mock.warehouse(100, "Riverside Depot", {
+		{ fixed = GRAIN, capacity = 2000, n = { [GRAIN] = 1200 } },
+		{ fixed = FUEL, capacity = 2000, n = { [FUEL] = 1000 } },
+		{ mixed = true, holds = { COAL, GRAIN }, n = { [COAL] = 40 } },
+	})
+	mock.warehouse(200, "Hillport Storage", {
+		{ fixed = GRAIN, capacity = 800, n = { [GRAIN] = 300 } },
+		{ holds = { FUEL, OIL }, capacity = 500 },
+	})
+	mock.warehouse(300, "Foreign Yard", { { fixed = GRAIN } }, 99)
+end
+world()
+
+local W = require(MOD_ID .. "::/warehouse_transfer/window.script.lua")
+
+local function click(inst, label)
+	local b = mock.button(inst.tree, label)
+	assert.truthy(b, "no button '" .. label .. "' in:\n" .. mock.texts(inst.tree))
+	assert.truthy(b.props.meta.enabled ~= false, "button '" .. label .. "' is disabled")
+	b.props.onClick()
+	return inst.render()
+end
+
+local function openFromModButton()
+	local button = mock.instance(W.ModButton())
+	button.render()
+	click(button, "Transfer")
+	assert.truthy(mock.windows.opened, "the window did not open")
+	local win = mock.windows.opened()
+	assert.equal("Window", win.kind)
+	local content = mock.instance(win.props.content.props.children[1])
+	content.render()
+	return content
+end
+
+describe("window", function()
+	before_each(world)
+
+	it("exports the plugin recipes the res files name", function()
+		assert.truthy(W.Card)
+		assert.truthy(W.ModButton)
+		assert.equal(W, data())
+	end)
+
+	it("lists only the player's warehouses as sources", function()
+		local inst = openFromModButton()
+		local t = mock.texts(inst.tree)
+		assert.truthy(t:find("Riverside Depot", 1, true))
+		assert.truthy(t:find("Hillport Storage", 1, true))
+		assert.falsy(t:find("Foreign Yard", 1, true))
+	end)
+
+	it("moves what fits after review, and reports it", function()
+		local inst = openFromModButton()
+		local t = click(inst, "Riverside Depot")
+		t = mock.texts(t)
+		assert.truthy(t:find("GOODS TO MOVE", 1, true))
+		assert.truthy(t:find("1,200 in stock", 1, true))
+		assert.truthy(t:find("40 Coal sit in a shared slot", 1, true))
+		click(inst, "Select everything")
+		t = mock.texts(inst.tree)
+		assert.truthy(t:find("Pick a destination to check.", 1, true))
+		t = mock.texts(click(inst, "Hillport Storage"))
+		assert.truthy(t:find("Only 500 of 1,200 fit: not enough space.", 1, true), t)
+		assert.truthy(t:find("Only 500 of 1,000 fit", 1, true), t)
+		t = mock.texts(click(inst, "Review transfer"))
+		assert.truthy(t:find("Not everything fits in Hillport Storage", 1, true), t)
+		assert.truthy(t:find("WILL MOVE", 1, true))
+		assert.truthy(t:find("WON'T MOVE", 1, true))
+		assert.truthy(t:find("quality and age may not carry over", 1, true))
+		t = mock.texts(click(inst, "Transfer what fits"))
+		assert.truthy(t:find("Moved 2 good(s) to Hillport Storage.", 1, true), t)
+		assert.truthy(t:find("Your money did not change.", 1, true), t)
+		local store = mock.world.store
+		assert.equal(800, store[200][0].n[GRAIN])
+		assert.equal(700, store[100][0].n[GRAIN])
+		assert.equal(FUEL, store[200][1].fixed)
+		assert.equal(500, store[200][1].n[FUEL])
+		assert.equal(500, store[100][1].n[FUEL])
+		assert.equal(40, store[100][2].n[COAL])
+	end)
+
+	it("tells clearly when the game refuses the stock command, and changes nothing", function()
+		local inst = openFromModButton()
+		click(inst, "Riverside Depot")
+		click(inst, "Select everything")
+		click(inst, "Hillport Storage")
+		click(inst, "Review transfer")
+		mock.world.refuse = function(cmd) return cmd.kind == "set" end
+		local t = mock.texts(click(inst, "Transfer what fits"))
+		assert.truthy(t:find("Nothing was moved.", 1, true), t)
+		assert.truthy(t:find("The game refused the stock command.", 1, true), t)
+		assert.equal(1200, mock.world.store[100][0].n[GRAIN])
+		assert.equal(300, mock.world.store[200][0].n[GRAIN])
+	end)
+
+	it("blocks the review and says why when the debug command is missing", function()
+		api.cmd.debug = nil
+		local inst = openFromModButton()
+		click(inst, "Riverside Depot")
+		click(inst, "Select everything")
+		local t = mock.texts(click(inst, "Hillport Storage"))
+		assert.truthy(t:find("api.cmd.debug is missing", 1, true), t)
+		local b = mock.button(inst.tree, "Review transfer")
+		assert.is_false(b.props.meta.enabled)
+	end)
+
+	it("picks the destination from a map click", function()
+		local inst = openFromModButton()
+		click(inst, "Riverside Depot")
+		click(inst, "Pick on map")
+		inst.events.selectEntity("selectEntity", { entity = 201 }) -- the construction of warehouse 200
+		local t = mock.texts(inst.render())
+		assert.truthy(t:find("Picked Hillport Storage on the map.", 1, true), t)
+		inst.events.selectEntity("selectEntity", { entity = 5 })
+		t = mock.texts(inst.render())
+		assert.falsy(t:find("That isn't a warehouse", 1, true)) -- not picking any more
+	end)
+
+	it("shows the card in a warehouse window, but not in another company's", function()
+		local card = mock.instance(W.Card({ entityId = 100, ownershipState = "Player" }))
+		local t = mock.texts(card.render())
+		assert.truthy(t:find("Transfer stock", 1, true))
+		click(card, "Transfer stock")
+		local win = mock.windows.opened()
+		local content = mock.instance(win.props.content.props.children[1])
+		assert.truthy(mock.texts(content.render()):find("From Riverside Depot", 1, true))
+		local foreign = mock.instance(W.Card({ entityId = 300, ownershipState = "Foreign" }))
+		assert.equal("", mock.texts(foreign.render()))
+	end)
+end)

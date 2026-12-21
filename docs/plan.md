@@ -1,115 +1,173 @@
-# Warehouse Transfer: plan
+# Warehouse Transfer: plan (v2)
 
-Mod id: `kesso247_warehouse_transfer` · repo: `~/Development/warehouse-transfer` · status: **v2, Seb's answers in (2026-12-20)**
+Written in ASD-STE100 (Simplified Technical English).
 
-## 1. Is it possible?
+This plan replaces plan v1 (commit `25c7f3f`, `docs/plan.md` on Seb's Mac). Plan v2 adds Seb's
+in-game findings of 2026-12-21 (findings note and addendum) and the chosen layout A.
 
-**Probably yes, with one big unknown that a probe mod has to settle first.**
+## 1. Goal
 
-What the TF3 script API offers (https://wiki.transportfever3.com/script-doc/):
+The mod moves goods from one warehouse to a different warehouse. The player selects the goods, the
+amounts and the destination. The transfer is free. The mod does not move goods that do not fit.
 
-| Need | API | Notes |
-|---|---|---|
-| Find warehouses | `Engine.Component.Warehouse` → `stockList`, `construction` | `ComponentType.WAREHOUSE` |
-| Read the slots of a warehouse | `Engine.Component.StockList.stocks[]` | each `Stock` has `type` (Input/Output/**StorageStock**), `cargoType` (fixed type, empty if none), `cargoTypes` (accepted set), `mixedTypes`, `capacity` |
-| Read what's in a slot | `api.engine.system.simEntityAtStockSystem.getStockCount(entity, stockId)` and `getStockCountForCargoType(...)`; `api.engine.util.stock.getStockCargoTypes(...)` | cargo is stored as sim entities waiting at the stock |
-| Group slots for the UI | `api.engine.util.stock.getStockGroupsByTypeAndCargoTypes(...)` | same grouping the game's own window uses |
-| **Change the amount in a slot** | `api.cmd.debug.makeStockSetCargoAmountCmd(entity, stockId, amount, cargoType)` | ⚠️ lives in **`Cmd.Debug`** |
-| Set or clear a slot's fixed cargo type | `api.cmd.make.makeStockListSetStocksCargoTypeCmd(...)` | normal command (not needed for v1) |
-| Discard cargo | `makeStockListDiscardCargoCmd(...)` | normal command, fallback for the source side |
+## 2. Requirements (from Seb)
 
-There is **no "move cargo" command**. The transfer has to be: set destination amount up, set source amount down, both with the debug command.
+1. The player can move one good, some goods or all goods.
+2. The player can move a part of a good or all of it.
+3. The player selects the destination warehouse.
+4. The mod checks these conditions for each good:
+   - The destination has a storage slot that accepts the good.
+   - That slot is empty, or it already holds the same good.
+   - The slot has sufficient free space.
+5. The mod shows each problem clearly, on the row of the good.
+6. If a good does not fit fully, the mod shows the part that fits and the part that does not fit.
+   The player then selects "Transfer what fits" or cancels.
+7. The mod asks the player to confirm before it moves goods.
+8. The transfer has no cost.
+9. If moved goods can lose quality, the mod shows a warning. The mod does not block the transfer.
+10. The player can select the destination on the map. The player can also select it from a list.
 
-### Risks the probe must answer
+## 3. Layout (layout A, chosen by Seb)
 
-1. **Does `api.cmd.debug.*` run in a normal (non-debug) game?** If it's a no-op or errors, the mod can't work as designed.
-2. Does using it mark the save as modified/cheated or block achievements?
-3. Does a mod that calls it still pass Mod Hub's console checks (PS5/Xbox)?
-4. Semantics of `amount` + `cargoType`: is it "total in this slot" or "amount of this cargo type"? What happens in a `mixedTypes` slot?
-5. Lowering the source: which items are removed (oldest first)? Raising the destination: are new items created with fresh arrival time and default quality? (Expect quality / origin info to be lost; note it in the description if so.)
-6. Is a value above `capacity` clamped or does it overfill?
-7. From which state does it work: GUI state (`api.cmd.sendCommand` runs next sim step) vs. engine state via `mod.script.lua` + `makeScriptingSendEventCmd`?
+1. The mod adds a "Transfer stock" card to the warehouse window.
+2. The card opens the transfer window: goods on the left, destination on the right.
+3. Each good row shows: name, amount in stock, amount to move, "All" and "0" buttons.
+4. Under each row, a status line shows: fits (green), fits partly (amber), or the error (red).
+5. The destination panel shows: "Pick on map", a search field and the list of warehouses.
+6. The footer shows the totals, "No cost", "Cancel" and "Review transfer".
+7. The confirm view shows "Will move", "Won't move" with the reason, and the quality warning.
+8. The result view shows what moved and what did not move.
+9. A second button in the mod button area (top of the screen) opens the same window without a source.
+   The player then selects the source first. This button is a fallback. It works if the warehouse
+   card does not show.
 
-If (1) fails, the fallback is to stop and tell Seb: there's no supported way to move stock.
+## 4. Engine facts (verified by Seb in game, 2026-12-21)
 
-## 2. Feature (what the player sees)
+### 4.1 Mod loading
 
-1. Open any warehouse window → new **Transfer stock** button.
-2. Transfer dialog:
-   - Left: source warehouse contents, one row per cargo type (icon, name, amount in source). Each row: number field + slider (0 … amount) + **All** button. Header button **Select everything**.
-   - Right: **Destination**: list of my other warehouses (name, town, distance), sorted by distance, with a search box, **plus a "Pick on map" button**. Pick mode hides the dialog, shows a hint bar ("Click a warehouse · Esc to cancel"), and the next warehouse clicked becomes the destination; anything else is ignored. If the probe shows the click can't be caught cheaply, v1 ships with the list only.
-3. As soon as a destination and amounts are set, the mod checks every row and shows the result next to it (green tick or red message) plus a summary at the bottom.
-4. **Transfer…** opens a confirm dialog that always shows **what fits and what doesn't**:
-   - All fits: "Move 400 Fuel, 1,200 Grain from A to B? No cost." → **Transfer** / **Cancel**.
-   - Some doesn't fit: two lists, "Will move" (green) and "Won't move" (red, with the reason, e.g. "Fuel: 500 of 1,000, only 500 free"). Buttons: **Transfer what fits** / **Cancel**. Partly fitting rows move the part that fits.
-   - Nothing fits: only the red list and **Close**.
-   - Quality warning (if the probe shows quality or origin is lost): amber line "Moved goods arrive as fresh stock: quality resets to X." Warn only, never block.
-5. On confirm: transfer, then a short message "Moved 2 goods from A to B" and both windows refresh.
-6. **No cost**: nothing touches money. (The debug command doesn't charge; the probe confirms the balance doesn't move.)
+1. A TF3 mod uses `mod.json`, `_metadata/modinfo.json` and `content/`.
+2. Development mods go into `<userdata>/staging_area/<mod folder>/`.
+3. The log is `<userdata>/crash_dump/stdout.txt`.
+4. Do not declare global variables. The validation stops the mod if a script declares a global.
+5. `api.engine` is nil while the game validates mods. Use `api.engine` only in functions that run
+   after a save loads.
 
-## 3. Validation rules
+### 4.2 Data model
 
-Only `StorageStock` slots count (warehouses may also report input/output slots).
+1. `api.engine.forEachEntityWithComponent(fn, ComponentType.WAREHOUSE)` lists all warehouses.
+2. `getComponent(e, WAREHOUSE)` gives `construction` and `stockList` (on warehouses, `stockList == e`).
+3. `getComponent(stockList, STOCK_LIST).stocks` is a 1-based array. The engine stock id is `i - 1`.
+4. Each stock (slot) has `type`, `cargoType`, `mixedTypes` and `capacity`.
+5. `cargoType` is `-1` when the slot is not fixed. When the slot is fixed, `cargoType` is the cargo
+   resource name (for example `::/cargos/grain/grain.cargo`). The mod also accepts a number.
+6. `api.res.cargoTypeRep.find(resName)` gives the cargo type id. `getName(id)` gives the resource name.
 
-For each selected cargo type `C` with requested amount `N`:
+### 4.3 Read calls (all verified)
 
-| # | Check | Error shown (example) |
-|---|---|---|
-| 0 | Destination ≠ source, both still exist and belong to me | "Pick a different warehouse." |
-| 1 | **Accepts the type**: at least one destination slot has `C` in `cargoTypes` (or is fixed to `C`) | "B has no storage for Fuel (needs a liquid tank)." |
-| 2 | **Free container for the type**: among those slots, at least one either already holds `C`, or is empty and not fixed to another type | "B's liquid tanks are all in use by Oil. Empty one first." |
-| 3 | **Space**: sum over usable slots of (`capacity` − current amount) ≥ `N` | "Not enough space for Fuel: 1,000 requested, 500 free." |
-| 4 | Combined: several cargo types competing for the same empty slots | solved by planning slots for all rows together (below); the row that doesn't fit gets error 2 or 3 |
+1. `api.engine.system.simEntityAtStockSystem.getStockCount(stockList, stockId)`: all units in a slot.
+2. `...getStockCountForCargoType(stockList, stockId, cargoTypeId)`: units of one good in a slot.
+3. `api.engine.util.stock.getStockCargoTypes(stockList, stockId)`: the goods that a slot accepts.
 
-**Slot planning** (also used for the transfer itself), per cargo type, in this order:
-1. Slots already holding `C` (fill to capacity).
-2. Empty slots fixed to `C`.
-3. Empty, unfixed slots that accept `C`; each claimed slot is reserved so a later row can't use it.
+### 4.4 Write calls and their limits
 
-Errors are shown inline on the row and repeated in the summary and the confirm dialog, in plain words with the numbers (e.g. "Not enough space for Fuel: 1,000 requested, 500 free"). The player decides: cancel, or transfer only what fits (see section 2, step 4).
+1. There is no command that moves cargo between stock lists.
+2. `api.cmd.debug.makeStockSetCargoAmountCmd(stockList, stockId, amount, cargoType)` sets the amount
+   in a slot. It ignores `cargoType` on slots that are not fixed. It uses the slot's fixed type, or
+   the last type in the slot's list.
+3. `api.cmd.makeStockListSetStocksCargoTypeCmd(stockList, { stockId }, cargoTypeId)` fixes (locks)
+   a slot to one good. It works only if the good is in the slot's list. It deletes all cargo in the
+   slot when the type changes. The engine ignores it on mixed slots.
+4. `api.cmd.makeStockListDiscardCargoCmd` deletes all cargo in a slot. The mod does not use it.
 
-## 4. Transfer
+### 4.5 Slot rules (from the addendum)
 
-1. Re-run validation at click time (stock changes while the dialog is open: trucks load and unload).
-2. Build the slot plan, clipped to what fits if the player chose "Transfer what fits".
-3. Send destination commands first (raise amounts), then source commands (lower amounts). Use `sendCommand` callbacks; if any destination command fails, put the amounts that already moved back and show "Transfer failed, nothing was moved". The move of what fits is still all-or-nothing.
-4. Log every step as `[kesso247_warehouse_transfer] ...` in `stdout.txt`.
+1. The mod ignores all slots with `mixedTypes == true`. They are not sources and not destinations.
+   Reason: the engine cannot add a selected good to them, cannot lock them and cannot discard a part.
+2. A slot with `mixedTypes == false` has one of three states:
+   - Fixed: `cargoType` is a good. The mod can use it for that good.
+   - Single-good, not fixed: the list of the slot has one good. The mod can use it for that good
+     without a lock.
+   - Configurable, not fixed: the list has more than one good. The mod can use it only when it is
+     empty. The mod locks it to the good first.
+3. The mod never changes the type of a slot that holds a different good.
 
-## 5. Files
+## 5. Transfer algorithm
+
+For each selected good, in the order of the list:
+
+1. Read the source slots that hold the good (non-mixed slots only). Add their amounts.
+2. Find destination slots in this order:
+   a. Slots that are fixed to the good, or single-good slots of the good.
+   b. Empty configurable slots whose list contains the good.
+3. Calculate the free space: `capacity - count` for each slot. Clamp the amount to the free space.
+4. Mark a configurable slot as used. Another good in the same transfer cannot use it.
+5. If the free space is 0, record the reason (see 6).
+
+When the player confirms:
+
+1. Read all slots again. If the result changed, show the confirm view again with the new numbers.
+2. For each good, do these steps one after the other. Each step waits for the command callback.
+   a. Lock each empty configurable destination slot. Make sure that the slot is now fixed.
+   b. Credit the destination first: read the count now, then set `count + amount`.
+   c. Make sure that the count is correct.
+   d. Debit the source: read the count now, then set `count - amount`.
+   e. Make sure that the count is correct.
+3. If a credit fails, set the credited slots back. Do not debit the source.
+4. If a debit fails, set all slots of that good back to their earlier counts.
+5. If an undo fails, show the slot and the numbers in the result view.
+6. Record the player's money before and after. Show the difference.
+
+## 6. Error and warning texts
+
+| Case | Text |
+|---|---|
+| No non-mixed slot accepts the good | "<Destination> has no storage for <good>." |
+| Only mixed slots accept it | "<Destination> takes <good> only in shared slots. The mod can't fill those." |
+| All slots for the good hold other goods | "Every slot for <good> holds another good. Empty one first." |
+| Slots are full | "No free space for <good>." |
+| Partial fit | "Only <free> of <requested> fit: not enough space." |
+| Source holds good in a mixed slot | "<n> <good> sit in a shared slot. The mod can't move goods from shared slots." |
+| Same warehouse | "Choose a different warehouse." |
+| Stock command missing | "This game doesn't give mods the stock command." (see 7) |
+| Command refused | "The game refused the stock command." |
+| Quality warning | "Moved goods are created again at the destination. Their quality and age may not carry over." |
+
+## 7. Open question: debug mode
+
+`makeStockSetCargoAmountCmd` is in `api.cmd.debug`. We do not know if it works when
+`debugMode = false`. Do not guess. The mod finds it out and tells the player:
+
+1. If `api.cmd.debug` or the function is missing, the window shows an error. "Review transfer" is
+   disabled.
+2. If making the command fails, the mod shows the error text.
+3. If the callback reports `success = false`, the mod shows "The game refused the stock command".
+4. If the callback reports success but the count did not change, the mod shows the same error.
+5. Each of these cases writes a `[kesso247_warehouse_transfer]` line to `stdout.txt`.
+
+Seb tests this in a throwaway save (see `docs/testing.md`). If the command works only with debug
+mode on, the mod description must say "needs debug mode". That also blocks console publishing.
+
+## 8. Not in this build
+
+1. Coloured outlines on the map while picking. "Pick on map" uses the next warehouse click.
+2. Distances in the destination list.
+3. Translations of the in-game texts (English only). They come before the first upload.
+4. Title card and feature cards.
+
+## 9. Files
 
 ```
 src/kesso247_warehouse_transfer/
-  mod.json                 # severityAdd/Remove "None" (no placed assets); not cosmetic: it changes game state
-  strings.json             # en, de, es, zh_CN, + other game languages
-  _metadata/modinfo.json   # "Warehouse Transfer (v1.0.0)", tags incl. Script Mod
-  content/warehouse_transfer/gui/
-    hook.lua               # adds the button to the warehouse window (wrapped, pcall, falls back)
-    dialog.lua             # transfer dialog + confirm dialog
-    model.lua              # pure logic: read stocks, validate, slot plan (no GUI, unit-tested)
-    transfer.lua           # sends the commands, rollback
-spec/model_spec.lua        # validation + slot planning cases
-spec/package_spec.lua      # usual package guards
-docs/testing.md            # in-game checklist
+  mod.json, _content.json, strings.json, _metadata/modinfo.json
+  content/warehouse_transfer/
+    log.lua              log lines with the mod id
+    model.lua            reads warehouses and slots (api.engine)
+    planner.lua          pure logic: what fits where, and why not
+    executor.lua         sends the commands, checks, undoes
+    window.script.lua    window, warehouse card, mod button (React)
+    card.res.lua         react-plugin ::WarehouseEowExtensionPoint
+    button.res.lua       react-plugin ::MainModButtonAreaExtension
+spec/                    planner, executor, model and package specs (fengari)
+tools/                   deploy.sh, lua/run_specs.js, lua/busted.lua
+docs/plan.md, docs/testing.md
 ```
-
-`model.lua` gets the warehouse data passed in as plain tables, so all of section 3 is covered by busted specs without the game.
-
-## 6. Steps
-
-1. **Repo skeleton** from Helicopter Maintenance (tools, spec support, package.json, CLAUDE.md, issue template).
-2. **Probe mod** `.planning/probe/skessel_whtransfer_probe/`: console-friendly buttons that (a) dump a warehouse's `StockList` + counts to `stdout.txt`, (b) call `makeStockSetCargoAmountCmd` on one slot with +100 / −100, (c) try a mixed slot, an over-capacity amount and a fixed-type slot, (d) log what the GUI receives when the player clicks a warehouse (for pick on map), (e) log cargo quality before and after a set. Seb runs it in a test game; results go to `.planning/02-probe-results.md`. **Go / no-go here.**
-3. Find the warehouse window recipe in `base/content/gui.zip` and the `.d.tl` types; note the hook point.
-4. `model.lua` + specs (TDD).
-5. Dialog + button hook + confirm dialog (fits / doesn't fit).
-5b. Pick on map (after the list works; drop if the probe says it's costly).
-6. Transfer + rollback.
-7. strings.json, modinfo.json (4 languages, HTML), title card.
-8. `npm test`, `tools/deploy.sh`, in-game checklist with Seb.
-
-## 7. Decisions (Seb, 2026-12-20)
-
-1. Doesn't fit → ask the player; show what fits and what doesn't; offer "Transfer what fits".
-2. Pick the destination on the map if it isn't much more work; the list always stays.
-3. Quality loss → warn, don't block.
-4. Space check means: can't move 1,000 units into 500 free.
-5. Screen layout: pick one of A, B or C from the mockups: https://claude.ai/artifact/NsoFoJTTEAA7BJDDniZLUy (confirm dialog and pick-on-map are shared by all three).

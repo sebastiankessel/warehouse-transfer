@@ -1,0 +1,109 @@
+name: Bug report
+description: Something in Warehouse Transfer doesn't work as it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a problem. Before you start:
+        1. Note which mods are in your mod list.
+        2. Repeat the problem in the game.
+        3. Copy `stdout.txt` **right away**, before you start the game again. The game writes a new one every session.
+
+  - type: input
+    id: version
+    attributes:
+      label: Mod version
+      description: The version in the mod's name in the mod list.
+      placeholder: v0.1.0
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Computer
+      options:
+        - Mac
+        - Windows
+        - Linux
+    validations:
+      required: true
+
+  - type: dropdown
+    id: store
+    attributes:
+      label: Where you got the game
+      options:
+        - Steam
+        - Other store
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: What you did, one step per line.
+      placeholder: |
+        1. Open a warehouse and press Transfer stock
+        2. Select the goods and the destination
+        3. ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+
+  - type: dropdown
+    id: crash
+    attributes:
+      label: Did the game crash?
+      options:
+        - "No"
+        - "Yes"
+    validations:
+      required: true
+
+  - type: textarea
+    id: log
+    attributes:
+      label: stdout.txt
+      description: |
+        Drag the file in here. It helps even when the game didn't crash.
+        - Mac: `~/Library/Application Support/Steam/userdata/<your Steam id>/3493540/local/crash_dump/stdout.txt`
+        - Windows: `C:\Program Files (x86)\Steam\userdata\<your Steam id>\3493540\local\crash_dump\stdout.txt`
+        - Other stores: look for the `crash_dump` folder in the game's user folder.
+    validations:
+      required: true
+
+  - type: textarea
+    id: save
+    attributes:
+      label: Save game (optional)
+      description: A save where the problem happens. Zip it first, then drag it in here.
+
+  - type: textarea
+    id: media
+    attributes:
+      label: Screenshot or video (optional)
+      description: Drag it in here.
+
+  - type: textarea
+    id: mods
+    attributes:
+      label: Other active mods
+      description: List them all, especially mods that change warehouses or the warehouse window.
+    validations:
+      required: true

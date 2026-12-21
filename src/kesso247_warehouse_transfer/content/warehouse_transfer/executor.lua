@@ -1,0 +1,228 @@
+--- Runs a plan (planner.lua) with the game's commands, one step at a time: each step waits for the
+-- command's callback and then reads the slot again to make sure the step worked.
+--
+-- Per good: lock the empty slots it needs, credit the destination, then debit the source. When a
+-- step fails, the slots of that good that were already changed are set back (undo). Locks are not
+-- undone: they were set on empty slots only.
+--
+-- The engine calls come in through `deps` (default: executor.gameDeps()), so the specs can run this
+-- without the game:
+--   deps.send(cmd, callback(success))
+--   deps.makeSet(stockList, stockId, amount, cargo) -> cmd   (api.cmd.debug.makeStockSetCargoAmountCmd)
+--   deps.makeLock(stockList, stockId, cargo) -> cmd           (api.cmd.makeStockListSetStocksCargoTypeCmd)
+--   deps.count(stockList, stockId, cargo) -> units or nil
+--   deps.countAll(stockList, stockId) -> units or nil
+--   deps.fixed(stockList, stockId) -> cargo id or nil
+--   deps.balance() -> money or nil
+local log = require("kesso247_warehouse_transfer::/warehouse_transfer/log.lua")
+
+local executor = {}
+
+--- nil when the stock command can be made; otherwise why not (a short text for the window).
+function executor.commandProblem()
+	if type(api) ~= "table" or type(api.cmd) ~= "table" then return "no_api" end
+	local debug = api.cmd.debug
+	if debug == nil then return "no_debug" end
+	local ok, fn = pcall(function() return debug.makeStockSetCargoAmountCmd end)
+	if not ok or fn == nil then return "no_set_command" end
+	return nil
+end
+
+function executor.gameDeps()
+	local model = require("kesso247_warehouse_transfer::/warehouse_transfer/model.lua")
+	return {
+		send = function(cmd, callback)
+			api.cmd.sendCommand(cmd, function(_data, success) callback(success == true) end)
+		end,
+		makeSet = function(stockList, stockId, amount, cargo)
+			return api.cmd.debug.makeStockSetCargoAmountCmd(stockList, stockId, amount, cargo)
+		end,
+		makeLock = function(stockList, stockId, cargo)
+			return api.cmd.makeStockListSetStocksCargoTypeCmd(stockList, { stockId }, cargo)
+		end,
+		count = model.countFor,
+		countAll = model.countAll,
+		fixed = model.fixedNow,
+		balance = model.balance,
+	}
+end
+
+--- Sends one command; `done(ok, problem)` with problem "make_failed:<err>", "send_failed:<err>"
+-- or "refused".
+local function send(deps, make, done)
+	local okMake, cmd = pcall(make)
+	if not okMake or cmd == nil then
+		done(false, "make_failed:" .. tostring(cmd))
+		return
+	end
+	local answered = false
+	local okSend, err = pcall(deps.send, cmd, function(success)
+		if answered then return end
+		answered = true
+		if success then done(true) else done(false, "refused") end
+	end)
+	if not okSend and not answered then
+		answered = true
+		done(false, "send_failed:" .. tostring(err))
+	end
+end
+
+--- Runs `steps` (functions taking next(ok, problem)) in order; `finish(ok, problem)` at the end or at
+-- the first failure.
+local function chain(steps, finish)
+	local i = 0
+	local function nextStep(ok, problem)
+		if not ok then finish(false, problem) return end
+		i = i + 1
+		local step = steps[i]
+		if step == nil then finish(true) return end
+		local okStep, err = pcall(step, nextStep)
+		if not okStep then finish(false, "error:" .. tostring(err)) end
+	end
+	nextStep(true)
+end
+
+--- Moves one good. `done(result)` with result =
+-- { cargo, moved, ok, problem, undoFailed = { {side, stockId, expected} } }
+local function moveGood(g, src, dst, deps, done)
+	local cargo = g.cargo
+	local changed = {} -- { side, stockList, stockId, before } in the order they were changed
+	local credited = 0
+	local result = { cargo = cargo, moved = 0, ok = false, undoFailed = {} }
+	local steps = {}
+
+	-- 1. locks
+	for _i, c in ipairs(g.credits) do
+		if c.lock then
+			steps[#steps + 1] = function(nextStep)
+				if (deps.countAll(dst.stockList, c.stockId) or -1) ~= 0 then
+					nextStep(false, "slot_not_empty") return
+				end
+				send(deps, function() return deps.makeLock(dst.stockList, c.stockId, cargo) end, function(ok, problem)
+					if not ok then nextStep(false, "lock_" .. tostring(problem)) return end
+					if deps.fixed(dst.stockList, c.stockId) ~= cargo then nextStep(false, "lock_no_effect") return end
+					nextStep(true)
+				end)
+			end
+		end
+	end
+
+	-- 2. credit the destination
+	for _i, c in ipairs(g.credits) do
+		steps[#steps + 1] = function(nextStep)
+			local now = deps.count(dst.stockList, c.stockId, cargo)
+			if now == nil then nextStep(false, "read_failed") return end
+			local capacity = c.capacity
+			local add = c.add
+			if capacity and now + add > capacity then add = capacity - now end
+			if add <= 0 then nextStep(false, "space_changed") return end
+			local target = now + add
+			send(deps, function() return deps.makeSet(dst.stockList, c.stockId, target, cargo) end, function(ok, problem)
+				if not ok then nextStep(false, problem) return end
+				local after = deps.count(dst.stockList, c.stockId, cargo)
+				if after ~= now then
+					changed[#changed + 1] = { side = "destination", stockList = dst.stockList, stockId = c.stockId, before = now }
+				end
+				if after ~= target then nextStep(false, "no_effect") return end
+				credited = credited + add
+				nextStep(true)
+			end)
+		end
+	end
+
+	-- 3. debit the source, as much as was credited
+	for _i, d in ipairs(g.debits) do
+		steps[#steps + 1] = function(nextStep)
+			local left = credited - result.moved
+			if left <= 0 then nextStep(true) return end
+			local now = deps.count(src.stockList, d.stockId, cargo)
+			if now == nil then nextStep(false, "read_failed") return end
+			local take = math.min(now, left)
+			if take <= 0 then nextStep(true) return end
+			local target = now - take
+			send(deps, function() return deps.makeSet(src.stockList, d.stockId, target, cargo) end, function(ok, problem)
+				if not ok then nextStep(false, problem) return end
+				local after = deps.count(src.stockList, d.stockId, cargo)
+				if after ~= now then
+					changed[#changed + 1] = { side = "source", stockList = src.stockList, stockId = d.stockId, before = now }
+				end
+				if after ~= target then nextStep(false, "no_effect") return end
+				result.moved = result.moved + take
+				nextStep(true)
+			end)
+		end
+	end
+	steps[#steps + 1] = function(nextStep)
+		if result.moved < credited then nextStep(false, "source_changed") return end
+		nextStep(true)
+	end
+
+	chain(steps, function(ok, problem)
+		if ok then
+			result.ok = true
+			done(result)
+			return
+		end
+		result.problem = problem
+		log.info("good " .. tostring(cargo) .. " stopped: " .. tostring(problem) .. "; undoing " .. #changed .. " change(s)")
+		-- undo, newest change first
+		local undo = {}
+		for i = #changed, 1, -1 do
+			local c = changed[i]
+			undo[#undo + 1] = function(nextStep)
+				send(deps, function() return deps.makeSet(c.stockList, c.stockId, c.before, cargo) end, function(okUndo)
+					local after = deps.count(c.stockList, c.stockId, cargo)
+					if not okUndo or after ~= c.before then
+						result.undoFailed[#result.undoFailed + 1] = { side = c.side, stockId = c.stockId, expected = c.before }
+						log.info("undo failed: " .. c.side .. " slot " .. c.stockId .. " should hold " .. c.before .. ", holds " .. tostring(after))
+					end
+					nextStep(true) -- keep undoing the others
+				end)
+			end
+		end
+		chain(undo, function()
+			result.moved = 0
+			if #result.undoFailed > 0 then result.moved = nil end
+			done(result)
+		end)
+	end)
+end
+
+--- Runs the whole plan. `onProgress(results)` after each good, `onDone(summary)` at the end, with
+-- summary = { results, moneyBefore, moneyAfter }.
+function executor.run(plan, src, dst, deps, onProgress, onDone)
+	deps = deps or executor.gameDeps()
+	local results = {}
+	local summary = { results = results, moneyBefore = deps.balance() }
+	-- the capacities, so a credit can be clamped when the slot filled up meanwhile
+	local capacity = {}
+	for _i, slot in ipairs(dst.slots) do capacity[slot.stockId] = slot.capacity end
+
+	local todo = {}
+	for _i, g in ipairs(plan.goods) do
+		if g.moved and g.moved > 0 then
+			for _j, c in ipairs(g.credits) do c.capacity = capacity[c.stockId] end
+			todo[#todo + 1] = g
+		end
+	end
+
+	local i = 0
+	local function nextGood()
+		i = i + 1
+		local g = todo[i]
+		if g == nil then
+			summary.moneyAfter = deps.balance()
+			log.info("transfer done: " .. #results .. " good(s)")
+			onDone(summary)
+			return
+		end
+		moveGood(g, src, dst, deps, function(result)
+			results[#results + 1] = result
+			if onProgress then pcall(onProgress, results) end
+			nextGood()
+		end)
+	end
+	nextGood()
+end
+
+return executor

@@ -1,0 +1,12 @@
+{
+  "name": "warehouse-transfer",
+  "private": true,
+  "description": "Dev tooling for the Warehouse Transfer TF3 mod: Lua specs on fengari.",
+  "scripts": {
+    "test": "node tools/lua/run_specs.js",
+    "deploy": "tools/deploy.sh"
+  },
+  "devDependencies": {
+    "fengari": "0.1.5"
+  }
+}

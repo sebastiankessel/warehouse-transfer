@@ -1,0 +1,166 @@
+local planner = require("kesso247_warehouse_transfer::/warehouse_transfer/planner.lua")
+local S = require("slots")
+
+local GRAIN, FUEL, OIL, LIVESTOCK, TOOLS, STONE = 1, 10, 11, 12, 13, 24
+
+local function req(cargo, amount) return { cargo = cargo, amount = amount } end
+
+describe("planner.kind", function()
+	it("names the five slot kinds", function()
+		assert.equal("mixed", planner.kind(S.slot(0, { mixed = true, holds = { GRAIN, FUEL } })))
+		assert.equal("fixed", planner.kind(S.slot(0, { fixed = GRAIN })))
+		assert.equal("single", planner.kind(S.slot(0, { holds = { GRAIN } })))
+		assert.equal("configurable", planner.kind(S.slot(0, { holds = { GRAIN, STONE } })))
+		assert.equal("unlocked", planner.kind(S.slot(0, { holds = { GRAIN, STONE }, counts = { [STONE] = 5 } })))
+	end)
+end)
+
+describe("planner.sourceGoods", function()
+	it("offers goods of usable slots and keeps goods of shared slots apart", function()
+		local src = S.warehouse(1, {
+			S.slot(0, { fixed = GRAIN, counts = { [GRAIN] = 300 } }),
+			S.slot(1, { holds = { GRAIN }, counts = { [GRAIN] = 200 } }),
+			S.slot(2, { mixed = true, holds = { FUEL, OIL }, counts = { [FUEL] = 40, [OIL] = 0 } }),
+		})
+		local s = planner.sourceGoods(src)
+		assert.equal(1, #s.goods)
+		assert.equal(500, s.goods[1].amount)
+		assert.equal(2, #s.goods[1].slots)
+		assert.equal(40, s.stuck[FUEL])
+		assert.is_nil(s.stuck[OIL])
+	end)
+end)
+
+describe("planner.plan", function()
+	local src
+	before_each(function()
+		src = S.warehouse(1, {
+			S.slot(0, { fixed = GRAIN, capacity = 2000, counts = { [GRAIN] = 1200 } }),
+			S.slot(1, { fixed = TOOLS, counts = { [TOOLS] = 300 } }),
+			S.slot(2, { fixed = FUEL, capacity = 2000, counts = { [FUEL] = 1000 } }),
+			S.slot(3, { fixed = OIL, counts = { [OIL] = 400 } }),
+			S.slot(4, { fixed = LIVESTOCK, counts = { [LIVESTOCK] = 80 } }),
+		})
+	end)
+
+	it("moves a good that fits into a slot for it", function()
+		local dst = S.warehouse(2, { S.slot(0, { fixed = GRAIN, capacity = 800, counts = { [GRAIN] = 300 } }),
+			S.slot(1, { holds = { GRAIN, STONE }, capacity = 1000 }) })
+		local p = planner.plan(src, dst, { req(GRAIN, 1200) })
+		local g = p.goods[1]
+		assert.equal("ok", g.status)
+		assert.equal(1200, g.moved)
+		assert.same({ { stockId = 0, lock = false, add = 500 }, { stockId = 1, lock = true, add = 700 } }, g.credits)
+		assert.same({ { stockId = 0, take = 1200 } }, g.debits)
+		assert.equal(1, p.moving)
+		assert.equal(0, p.problems)
+	end)
+
+	it("moves part of a good when the space runs out (1000 asked, 500 free)", function()
+		local dst = S.warehouse(2, { S.slot(0, { fixed = FUEL, capacity = 500 }) })
+		local g = planner.plan(src, dst, { req(FUEL, 1000) }).goods[1]
+		assert.equal("partial", g.status)
+		assert.equal("partial", g.reason)
+		assert.equal(500, g.moved)
+		assert.equal(1000, g.requested)
+		assert.same({ { stockId = 2, take = 500 } }, g.debits)
+	end)
+
+	it("says when the destination has no storage for the good", function()
+		local dst = S.warehouse(2, { S.slot(0, { fixed = GRAIN }) })
+		local g = planner.plan(src, dst, { req(LIVESTOCK, 80) }).goods[1]
+		assert.equal("none", g.status)
+		assert.equal("no_storage", g.reason)
+		assert.equal(0, g.moved)
+		assert.same({}, g.debits)
+	end)
+
+	it("says when only shared slots take the good", function()
+		local dst = S.warehouse(2, { S.slot(0, { mixed = true, holds = { LIVESTOCK, GRAIN } }) })
+		assert.equal("mixed_only", planner.plan(src, dst, { req(LIVESTOCK, 80) }).goods[1].reason)
+	end)
+
+	it("never uses a slot that holds another good", function()
+		local dst = S.warehouse(2, {
+			S.slot(0, { fixed = FUEL, holds = { FUEL, OIL }, counts = { [FUEL] = 10 } }),
+			S.slot(1, { holds = { FUEL, OIL }, counts = { [FUEL] = 5 } }),
+		})
+		local g = planner.plan(src, dst, { req(OIL, 400) }).goods[1]
+		assert.equal("occupied", g.reason)
+		assert.same({}, g.credits)
+	end)
+
+	it("gives an empty configurable slot to the first good only", function()
+		local dst = S.warehouse(2, { S.slot(0, { holds = { FUEL, OIL }, capacity = 5000 }) })
+		local p = planner.plan(src, dst, { req(FUEL, 1000), req(OIL, 400) })
+		assert.equal("ok", p.goods[1].status)
+		assert.is_true(p.goods[1].credits[1].lock)
+		assert.equal("occupied", p.goods[2].reason)
+	end)
+
+	it("uses a single-good slot without a lock", function()
+		local dst = S.warehouse(2, { S.slot(0, { holds = { TOOLS }, capacity = 500 }) })
+		local g = planner.plan(src, dst, { req(TOOLS, 300) }).goods[1]
+		assert.same({ { stockId = 0, lock = false, add = 300 } }, g.credits)
+	end)
+
+	it("switches an empty slot that is locked to another good", function()
+		local dst = S.warehouse(2, { S.slot(0, { fixed = FUEL, holds = { FUEL, OIL }, capacity = 500 }) })
+		local g = planner.plan(src, dst, { req(OIL, 400) }).goods[1]
+		assert.equal("ok", g.status)
+		assert.same({ { stockId = 0, lock = true, add = 400 } }, g.credits)
+	end)
+
+	it("says when the slots for the good are full", function()
+		local dst = S.warehouse(2, { S.slot(0, { fixed = TOOLS, capacity = 100, counts = { [TOOLS] = 100 } }) })
+		assert.equal("full", planner.plan(src, dst, { req(TOOLS, 10) }).goods[1].reason)
+	end)
+
+	it("takes the moved amount from several source slots in order", function()
+		local s2 = S.warehouse(1, {
+			S.slot(0, { fixed = GRAIN, counts = { [GRAIN] = 60 } }),
+			S.slot(1, { fixed = GRAIN, counts = { [GRAIN] = 70 } }),
+		})
+		local dst = S.warehouse(2, { S.slot(0, { fixed = GRAIN, capacity = 1000 }) })
+		local g = planner.plan(s2, dst, { req(GRAIN, 100) }).goods[1]
+		assert.same({ { stockId = 0, take = 60 }, { stockId = 1, take = 40 } }, g.debits)
+	end)
+
+	it("clamps a request to what the source holds", function()
+		local dst = S.warehouse(2, { S.slot(0, { fixed = TOOLS, capacity = 1000 }) })
+		local g = planner.plan(src, dst, { req(TOOLS, 999) }).goods[1]
+		assert.equal(300, g.requested)
+		assert.equal(300, g.moved)
+	end)
+
+	it("refuses the source warehouse as destination", function()
+		local g = planner.plan(src, src, { req(TOOLS, 10) }).goods[1]
+		assert.equal("same", g.reason)
+		assert.equal("none", g.status)
+	end)
+
+	it("leaves out goods with amount 0", function()
+		local dst = S.warehouse(2, {})
+		assert.equal(0, #planner.plan(src, dst, { req(TOOLS, 0) }).goods)
+	end)
+
+	it("compares plans", function()
+		local dst = S.warehouse(2, { S.slot(0, { fixed = TOOLS, capacity = 1000 }) })
+		local a = planner.plan(src, dst, { req(TOOLS, 100) })
+		local b = planner.plan(src, dst, { req(TOOLS, 100) })
+		local c = planner.plan(src, dst, { req(TOOLS, 50) })
+		assert.is_true(planner.same(a, b))
+		assert.is_false(planner.same(a, c))
+	end)
+end)
+
+describe("planner.slotSummary", function()
+	it("counts usable and free slots, without shared ones", function()
+		local w = S.warehouse(2, {
+			S.slot(0, { fixed = TOOLS, counts = { [TOOLS] = 1 } }),
+			S.slot(1, { holds = { FUEL, OIL } }),
+			S.slot(2, { mixed = true, holds = { FUEL } }),
+		})
+		assert.same({ usable = 2, free = 1 }, planner.slotSummary(w))
+	end)
+end)

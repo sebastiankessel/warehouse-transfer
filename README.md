@@ -1,0 +1,29 @@
+# Warehouse Transfer
+
+A Transport Fever 3 mod by Kesso247: move goods from one of your warehouses to another, for free.
+It checks that the destination has a slot for each good, that the slot is free or holds the same
+good, and that there is space. It shows what fits, what doesn't and why, and asks before it moves
+anything.
+
+Status: build 0.1.0 (revision 1), not yet run in the game. See `docs/testing.md`.
+
+## Layout
+
+```
+src/kesso247_warehouse_transfer/   the mod (folder name == modId)
+docs/plan.md                       the plan (ASD-STE100)
+docs/testing.md                    the in-game checklist
+spec/                              specs (npm test): planner, executor, window, package rules
+tools/deploy.sh                    copy the mod into the staging area (--remove takes it out)
+tools/lua/                         spec runner on fengari
+```
+
+## Commands
+
+- `npm install` once, then `npm test`.
+- `tools/deploy.sh` stages the mod for the game.
+
+## License
+
+MIT, see `LICENSE`. The spec tooling comes from UI Overhaul by maxblan (MIT), see
+`THIRD_PARTY_NOTICES.md`.
