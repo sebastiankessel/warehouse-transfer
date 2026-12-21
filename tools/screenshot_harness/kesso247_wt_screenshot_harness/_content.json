@@ -1,0 +1,9 @@
+{
+    "archives": null,
+    "files": [
+        "wt_screenshot_harness/button.res.lua",
+        "wt_screenshot_harness/button.script.lua",
+        "wt_screenshot_harness/harness.lua",
+        "wt_screenshot_harness/scene.lua"
+    ]
+}

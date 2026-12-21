@@ -1,0 +1,14 @@
+{
+    "dependencies": null,
+    "incompatibilities": null,
+    "modId": "kesso247_wt_screenshot_harness",
+    "options": null,
+    "params": [],
+    "postRunScript": { "fileName": "" },
+    "preRunScript": { "fileName": "" },
+    "revision": 1,
+    "runScript": { "fileName": "" },
+    "severityAdd": "None",
+    "severityRemove": "None",
+    "visible": true
+}

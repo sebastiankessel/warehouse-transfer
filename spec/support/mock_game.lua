@@ -3,7 +3,7 @@
 local mock = {}
 
 local CT = { WAREHOUSE = 78, STOCK_LIST = 9, PLAYER_OWNED = 3 }
-local CARGO = { [1] = "grain", [10] = "fuel", [11] = "crude_oil", [12] = "coal" }
+local CARGO = { [1] = "grain", [10] = "fuel", [11] = "crude_oil", [12] = "coal", [20] = "tools", [21] = "machines" }
 
 local function resName(id) return "::/cargos/" .. CARGO[id] .. "/" .. CARGO[id] .. ".cargo" end
 
@@ -69,7 +69,7 @@ function mock.reset()
 				local slot = world.store[cmd.sl][cmd.sid]
 				local stock = world.components[cmd.sl][CT.STOCK_LIST].stocks[cmd.sid + 1]
 				if cmd.kind == "lock" then
-					stock.cargoType = resName(cmd.cargo)
+					stock.cargoType = cmd.cargo and resName(cmd.cargo) or -1 -- no good: the slot is not fixed any more
 					slot.fixed = cmd.cargo
 					slot.n = {}
 				else
