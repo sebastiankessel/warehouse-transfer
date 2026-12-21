@@ -1,6 +1,6 @@
 # Testing Warehouse Transfer in the game
 
-Build 0.1.0, revision 1. Nobody has run this build in the game yet. It was written and tested
+Build 0.1.0, revision 2. Nobody has run this build in the game yet. It was written and tested
 offline only (47 specs with stand-ins for the engine and the GUI). Use a throwaway save.
 
 ## Setup
@@ -21,9 +21,10 @@ offline only (47 specs with stand-ins for the engine and the GUI). Use a throwaw
       They appear after you see the mod button for the first time. Copy them. They say:
       `stock command: available` or `NOT available (...)`, the warehouse extension points, and
       whether the warehouse card is registered.
-- [ ] A3. Open one of your warehouses. A **Transfer stock** card shows below Stocks and Diagram.
+- [ ] A3. Open one of your warehouses. A **Transfer Stock** section shows below Stocks and Diagram,
+      with a **Transfer Stock to Another Warehouse** button, in the look of the On the Map section.
       A **Transfer** button also shows in the mod buttons at the top of the screen.
-- [ ] A4. Press Transfer stock. If red text says "This game doesn't give mods the stock command",
+- [ ] A4. Press Transfer Stock to Another Warehouse. The window opens without an error. If red text says "This game doesn't give mods the stock command",
       the command is missing with debug mode off. Write that down and go to B.
 - [ ] A5. Otherwise select one good, type a small amount (10), select a destination that fits,
       press Review transfer, then Transfer. Write down the result text:
@@ -73,4 +74,6 @@ consoles. Tell me, and I'll change the description.
 
 ## Findings
 
-None yet.
+- 2026-12-21, revision 1: the button opened the window, and the game UI reloaded with "ScrollArea does
+  not accept a Layout as content". Fixed in revision 2 (the scroll areas take a Component). Seb asked
+  for a section with a button like the game's "On the Map" section: done in revision 2.

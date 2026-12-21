@@ -23,6 +23,7 @@ local function optional(path)
 end
 local warehouseEow = optional("::/gui/entity_window/warehouse/warehouse_eow.script.tl")
 local modButtonArea = optional("::/gui/main/main_mod_button_area.tl")
+local contentCard = optional("::/gui/main/content_card.tl")
 
 local log = require(MOD .. "::/warehouse_transfer/log.lua")
 local model = require(MOD .. "::/warehouse_transfer/model.lua")
@@ -161,7 +162,8 @@ local function scroll(content, w, h)
 		meta = { styleSheet = style{ size = { w, h } } },
 		horizontalPolicy = builtin.type.ScrollBarPolicy.AlwaysOff,
 		verticalPolicy = builtin.type.ScrollBarPolicy.AsNeededButAlwaysReserveSpace,
-		content = content,
+		-- a ScrollArea takes a Component, not a layout ("ScrollArea does not accept a Layout as content")
+		content = builtin.Component{ layout = content },
 	}
 end
 
@@ -616,17 +618,50 @@ end)
 
 -- the card in the warehouse window ------------------------------------------------------------------
 
+--- The inside of the card: one button, in the look of the game's own card buttons
+-- ("Show Cargo Input Flow" in the warehouse window).
+local CardBody = react.RegisterRecipe("Kesso247WarehouseTransferCardBody", function(params)
+	local ok, node = pcall(function()
+		local entity = params and params.entityId or nil
+		return builtin.BoxLayout{
+			orientation = builtin.type.Orientation.Horizontal,
+			children = {
+				builtin.Button{
+					meta = { tooltip = tr("Move goods to another of your warehouses. No cost.") },
+					content = builtin.TextView{ meta = { class = "font-scale-body" }, text = tr("Transfer Stock to Another Warehouse") },
+					onClick = function()
+						local okOpen, err = pcall(openWindow, model.resolveWarehouse(entity) or entity)
+						if not okOpen then log.info("open failed: " .. tostring(err)) end
+					end,
+				},
+			},
+		}
+	end)
+	if ok then return node end
+	log.info("card body failed: " .. tostring(node))
+	return builtin.BoxLayout{}
+end)
+
 local function cardFn(params)
 	local ok, node = pcall(function()
 		if type(params) == "table" and params.ownershipState == "Foreign" then return builtin.BoxLayout{} end
 		local entity = type(params) == "table" and params.entityId or nil
-		return hbox({
-			button(tr("Transfer stock"), function()
-				openWindow(model.resolveWarehouse(entity) or entity)
-			end, { color = AMBER, tooltip = tr("Move goods to another of your warehouses. No cost.") }),
-			gap(10, 1),
-			text(tr("Move goods to another warehouse"), MUTED),
-		}, { padding = { 6, 10, 6, 10 } })
+		local body = { entityId = entity }
+		if contentCard and contentCard.ContentCard and contentCard.makeRecipeAndParam then
+			return builtin.BoxLayout{ children = {
+				contentCard.ContentCard{
+					meta = { localKey = "kesso247WarehouseTransfer" },
+					title = tr("Transfer Stock"),
+					initialCalloutTextPermanent = "",
+					recipeAndParamPermanent = contentCard.makeRecipeAndParam(CardBody, body),
+					hasPermanentFocusables = true,
+					gameCtx = params.gameCtx,
+					showOnRightSide = params.showCalloutOnRightSide,
+				},
+			} }
+		end
+		log.once("content card module not found; showing the plain button")
+		return builtin.BoxLayout{ children = { CardBody(body) } }
 	end)
 	if ok then return node end
 	log.info("card failed: " .. tostring(node))

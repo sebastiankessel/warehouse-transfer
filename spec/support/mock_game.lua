@@ -103,7 +103,17 @@ local builtin = setmetatable({ type = {
 	Orientation = { Horizontal = "h", Vertical = "v" },
 	ScrollBarPolicy = { AlwaysOff = 0, AsNeededButAlwaysReserveSpace = 1 },
 	ImageViewScaling = { AutoFit = 0 },
-} }, { __index = function(_, kind) return function(props) return { kind = kind, props = props or {} } end end })
+} }, { __index = function(_, kind)
+	return function(props)
+		props = props or {}
+		-- the game's rule, seen in game: "ScrollArea does not accept a Layout as content"
+		if kind == "ScrollArea" and type(props.content) == "table"
+			and (props.content.kind == "BoxLayout" or props.content.kind == "TableLayout") then
+			error("ScrollArea does not accept a Layout as content", 2)
+		end
+		return { kind = kind, props = props }
+	end
+end })
 
 local current -- the instance whose recipe is rendering
 
@@ -137,6 +147,10 @@ mock.GAME = {
 		}
 	end },
 	["::/gui/entity_window/warehouse/warehouse_eow.script.tl"] = { WarehouseEowExtensionPoint = "::WarehouseEowExtensionPoint" },
+	["::/gui/main/content_card.tl"] = {
+		ContentCard = function(props) return { kind = "ContentCard", props = props } end,
+		makeRecipeAndParam = function(recipe, param) return { recipe = recipe, param = param } end,
+	},
 	["::/gui/main/main_mod_button_area.tl"] = { MainModButtonAreaExtension = "::MainModButtonAreaExtension" },
 }
 ug_require = function(path) -- luacheck: ignore 121
@@ -167,6 +181,11 @@ local function children(node)
 	local p = node.props or {}
 	for _, c in ipairs(p.children or {}) do out[#out + 1] = c end
 	if p.content then out[#out + 1] = p.content end
+	if p.layout then out[#out + 1] = p.layout end
+	if p.recipeAndParamPermanent then
+		local rp = p.recipeAndParamPermanent
+		out[#out + 1] = mock.instance(rp.recipe(rp.param)).render()
+	end
 	if p.child then out[#out + 1] = p.child end
 	return out
 end
