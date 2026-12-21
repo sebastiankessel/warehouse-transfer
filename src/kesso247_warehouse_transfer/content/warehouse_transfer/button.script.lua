@@ -59,6 +59,13 @@ local function diagnose()
 end
 
 local function buttonFn()
+	-- held counter writes (pending.lua) go out once the game runs again, also after the window closed
+	if react.onStep then
+		pcall(react.onStep, function()
+			local okFlush, err = pcall(function() require(MOD .. "::/warehouse_transfer/pending.lua").flush() end)
+			if not okFlush then log.once("held counters failed: " .. tostring(err)) end
+		end)
+	end
 	local ok, node = pcall(function()
 		return builtin.BoxLayout{
 			orientation = builtin.type.Orientation.Horizontal,

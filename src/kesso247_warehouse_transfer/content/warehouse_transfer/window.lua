@@ -25,6 +25,7 @@ local warehouseEow = optional("::/gui/entity_window/warehouse/warehouse_eow.scri
 
 local log = require(MOD .. "::/warehouse_transfer/log.lua")
 local counters = require(MOD .. "::/warehouse_transfer/counters.lua")
+local pending = require(MOD .. "::/warehouse_transfer/pending.lua")
 local model = require(MOD .. "::/warehouse_transfer/model.lua")
 local planner = require(MOD .. "::/warehouse_transfer/planner.lua")
 local executor = require(MOD .. "::/warehouse_transfer/executor.lua")
@@ -419,6 +420,7 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 
 	if react.onStep and selfRef and steps then
 		react.onStep(function()
+			pending.flush()
 			local step = steps:get() or 0
 			if step > 2 then return end
 			steps:set(step + 1)
@@ -509,6 +511,12 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 							{ slot = u.stockId + 1, where = where, n = fmt(u.expected), good = name }), 110), RED)
 					end
 				end
+			end
+			local held = false
+			for _i, r in ipairs(results) do if r.held then held = true end end
+			if held and not working then
+				list[#list + 1] = gap(1, 8)
+				list[#list + 1] = text(wrap(tr("The game is paused. The warehouse statistics count these goods once the game runs again."), 110), AMBER)
 			end
 			if not working and summary then
 				local title = movedGoods > 0

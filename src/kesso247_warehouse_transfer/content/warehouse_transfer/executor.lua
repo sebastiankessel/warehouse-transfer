@@ -17,7 +17,8 @@
 --   deps.balance() -> money or nil
 --   deps.makeLogEntry(entity, entries) -> cmd or nil         (api.cmd.makeJournalLogEntryCmd, optional)
 --   deps.logEntries(entity, name) -> number of entries of a logbook entry (optional, 0 if none)
---   deps.gameTime() -> game time in ms (optional, only logged)
+--   deps.gameTime() -> game time in ms (optional; a 0 start and its first amount need different times)
+--   deps.hold(after, label, fn) -> runs fn once the game time is later than `after` (pending.add)
 --
 -- Counters: the warehouse window's Statistics chart reads the warehouse's logbook entries
 -- "itemsUnloaded" (Incoming) and "itemsLoaded" (Outgoing), each kept as a running total plus one entry
@@ -30,6 +31,7 @@
 -- showed nothing. A total that has no entries yet now gets a 0 first, in its own command before the
 -- moves (startCounters).
 local log = require("kesso247_warehouse_transfer::/warehouse_transfer/log.lua")
+local pending = require("kesso247_warehouse_transfer::/warehouse_transfer/pending.lua")
 
 local executor = {}
 
@@ -62,11 +64,8 @@ function executor.gameDeps()
 		makeLogEntry = (api.cmd.makeJournalLogEntryCmd ~= nil) and function(entity, entries)
 			return api.cmd.makeJournalLogEntryCmd(entity, entries)
 		end or nil,
-		gameTime = function()
-			local world = api.engine.util.getWorld()
-			local t = api.engine.getComponent(world, api.type.ComponentType.GAME_TIME)
-			return t and t.gameTime
-		end,
+		gameTime = pending.gameTime,
+		hold = pending.add,
 		logEntries = function(entity, name)
 			local ok, n = pcall(function()
 				local book = api.engine.getComponent(entity, api.type.ComponentType.LOG_BOOK)
@@ -306,7 +305,7 @@ end
 -- Revision 13 sent the 0 and the amount in one command, and the game kept only the amount (one
 -- entry: entries at the same game time replace each other), so the chart still showed nothing. Now
 -- the 0 goes first, and the moves in between let the game time move on. `done()` when answered.
-local function startCounters(deps, src, dst, cargos, done)
+local function startCounters(deps, src, dst, cargos, started, done)
 	if deps.makeLogEntry == nil then done() return end
 	local steps = {}
 	for _i, side in ipairs(sides(src, dst)) do
@@ -319,6 +318,10 @@ local function startCounters(deps, src, dst, cargos, done)
 					for _j, e in ipairs(entries) do names[#names + 1] = e[1] end
 					log.info(string.format("counter %s (entity %s): started at 0 at game time %s: %s%s", side[1], tostring(side[2]),
 						gameTime(deps), table.concat(names, " "), ok and "" or (" failed: " .. tostring(problem))))
+					if ok and deps.gameTime then
+						local okT, t = pcall(deps.gameTime)
+						if okT and type(t) == "number" then started[side[1]] = t end
+					end
 					nextStep(true)
 				end)
 			end
@@ -328,16 +331,34 @@ local function startCounters(deps, src, dst, cargos, done)
 end
 
 --- Adds a moved good to the counters of both warehouses; `done()` when both answered.
-local function addCounters(deps, src, dst, result, done)
+local function addCounters(deps, src, dst, result, started, done)
 	if deps.makeLogEntry == nil or (result.moved or 0) <= 0 then done() return end
 	result.counters = {}
 	local steps = {}
 	for _i, side in ipairs(sides(src, dst)) do
 		steps[#steps + 1] = function(nextStep)
 			local entries = executor.counterEntries(side[3], result.cargo, result.moved)
-			send(deps, function() return deps.makeLogEntry(side[2], entries) end, function(ok, problem)
-				log.info(string.format("counter %s (entity %s): %s +%d for cargo %s at game time %s%s", side[1], tostring(side[2]),
-					side[3], result.moved, tostring(result.cargo), gameTime(deps), ok and "" or (" failed: " .. tostring(problem))))
+			local label = string.format("%s (entity %s): %s +%d for cargo %s", side[1], tostring(side[2]),
+				side[3], result.moved, tostring(result.cargo))
+			local function write(callback)
+				send(deps, function() return deps.makeLogEntry(side[2], entries) end, function(ok, problem)
+					log.info(string.format("counter %s at game time %s%s", label, gameTime(deps),
+						ok and "" or (" failed: " .. tostring(problem))))
+					callback(ok)
+				end)
+			end
+			-- the 0 start of this side went in at game time t: while the game stands still (paused),
+			-- hold the amount until the time moves on
+			local t = started[side[1]]
+			local okNow, now = pcall(function() return deps.gameTime and deps.gameTime() end)
+			if t ~= nil and deps.hold ~= nil and okNow and type(now) == "number" and now <= t then
+				result.counters[side[1]] = "held"
+				result.held = true
+				deps.hold(t, label, function() write(function() end) end)
+				nextStep(true)
+				return
+			end
+			write(function(ok)
 				result.counters[side[1]] = ok
 				nextStep(true)
 			end)
@@ -364,6 +385,7 @@ function executor.run(plan, src, dst, deps, onProgress, onDone)
 		end
 	end
 
+	local started = {} -- side -> game time of its 0 start (startCounters)
 	local i = 0
 	local function nextGood()
 		i = i + 1
@@ -390,13 +412,13 @@ function executor.run(plan, src, dst, deps, onProgress, onDone)
 				if onProgress then pcall(onProgress, results) end
 				nextGood()
 			end
-			if result.ok then addCounters(deps, src, dst, result, after) else after() end
+			if result.ok then addCounters(deps, src, dst, result, started, after) else after() end
 		end)
 	end
 	local cargos = {}
 	for _i, g in ipairs(todo) do cargos[#cargos + 1] = g.cargo end
 	if #todo == 0 then nextGood() return end
-	startCounters(deps, src, dst, cargos, nextGood)
+	startCounters(deps, src, dst, cargos, started, nextGood)
 end
 
 return executor

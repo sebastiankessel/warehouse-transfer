@@ -310,3 +310,51 @@ describe("executor counter start", function()
 		assert.same({ { "itemsUnloaded", 70, true }, { "itemsUnloaded1", 70, true } }, logs[4].entries)
 	end)
 end)
+
+describe("executor holds a new total's first amount while the game is paused", function()
+	local pending = require("kesso247_warehouse_transfer::/warehouse_transfer/pending.lua")
+
+	local function setup(clock)
+		local src = S.warehouse(1, { S.slot(0, { fixed = GRAIN, counts = { [GRAIN] = 120 } }) })
+		local dst = S.warehouse(2, { S.slot(0, { fixed = GRAIN, capacity = 200, counts = { [GRAIN] = 30 } }) })
+		local store = { [1] = { [0] = { fixed = GRAIN, n = { [GRAIN] = 120 } } }, [2] = { [0] = { fixed = GRAIN, n = { [GRAIN] = 30 } } } }
+		local logs = {}
+		local deps = fakeGame(store, { logs = logs })
+		function deps.makeLogEntry(entity, entries) return { kind = "log", entity = entity, entries = entries } end
+		function deps.logEntries() return 0 end
+		function deps.gameTime() return clock.t end
+		deps.hold = pending.add
+		return src, dst, deps, logs
+	end
+
+	before_each(function() pending.items = {} end)
+
+	it("writes the 0 starts now and the amounts once the game time moves on", function()
+		local clock = { t = 1000 }
+		local src, dst, deps, logs = setup(clock)
+		local r = run(planner.plan(src, dst, { { cargo = GRAIN, amount = 70 } }), src, dst, deps).results[1]
+		assert.is_true(r.ok)
+		assert.is_true(r.held)
+		assert.equal(2, #logs) -- only the two 0 starts
+		assert.equal(2, pending.count())
+		pending.flush(function() return 1000 end) -- still paused
+		assert.equal(2, #logs)
+		pending.flush(function() return 1200 end)
+		assert.equal(4, #logs)
+		assert.same({ { "itemsLoaded", 70, true }, { "itemsLoaded1", 70, true } }, logs[3].entries)
+		assert.same({ { "itemsUnloaded", 70, true }, { "itemsUnloaded1", 70, true } }, logs[4].entries)
+		assert.equal(0, pending.count())
+	end)
+
+	it("writes at once when the game time moved during the transfer", function()
+		local clock = { t = 1000 }
+		local src, dst, deps, logs = setup(clock)
+		local send = deps.send
+		function deps.send(cmd, cb) clock.t = clock.t + 200; send(cmd, cb) end
+		local r = run(planner.plan(src, dst, { { cargo = GRAIN, amount = 70 } }), src, dst, deps).results[1]
+		assert.is_true(r.ok)
+		assert.falsy(r.held)
+		assert.equal(4, #logs)
+		assert.equal(0, pending.count())
+	end)
+end)
