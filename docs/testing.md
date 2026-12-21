@@ -1,7 +1,7 @@
 # Testing Warehouse Transfer in the game
 
-Build 0.1.0, revision 6. Nobody has run this build in the game yet. It was written and tested
-offline only (47 specs with stand-ins for the engine and the GUI). Use a throwaway save.
+Build 0.1.0, revision 7. Nobody has run this build in the game yet. It was written and tested
+offline only (56 specs with stand-ins for the engine and the GUI). Use a throwaway save.
 
 ## Setup
 
@@ -90,3 +90,6 @@ consoles. Tell me, and I'll change the description.
 - 2026-12-21, revision 5: the window looked better. Map pick worked; Review transfer then crashed with
   "Item of Component must be a layout". Review transfer ran past the window's right edge. Seb asked
   for cargo icons and for no way to change the source. All in revision 6.
+- 2026-12-21, revision 6: clicking Transfer crashed with "The same node appears more than once in
+  the graph". Our bug: a button's width (80, 130) slipped into layouts as an extra child, and the
+  game showed node 80 or 130 (some other node) there. Fixed in revision 7.

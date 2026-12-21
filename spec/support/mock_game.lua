@@ -115,6 +115,15 @@ local builtin = setmetatable({ type = {
 			and (props.content.kind == "BoxLayout" or props.content.kind == "TableLayout") then
 			error("ScrollArea does not accept a Layout as content", 2)
 		end
+		-- the game takes a number in a layout's children as a node id and so shows some other node
+		-- (seen in game: "The same node appears more than once in the graph", the node id was a width)
+		if kind == "BoxLayout" or kind == "TableLayout" then
+			for i, child in pairs(props.children or {}) do
+				if type(child) ~= "table" then
+					error("layout child " .. tostring(i) .. " is not a node (" .. type(child) .. " " .. tostring(child) .. ")", 2)
+				end
+			end
+		end
 		return { kind = kind, props = props }
 	end
 end })

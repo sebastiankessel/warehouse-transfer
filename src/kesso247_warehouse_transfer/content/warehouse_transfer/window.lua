@@ -179,7 +179,14 @@ local function button(label, onClick, opts)
 			if not ok then log.info("button '" .. tostring(label) .. "' failed: " .. tostring(err)) end
 		end,
 	}
-	return node, opts.width or 120
+	-- one value only: a second value (the width) slipped into layouts as an extra child when a
+	-- button was the last item of a table, and the game read that number as a node id (revision 6)
+	return node
+end
+
+--- A button for bar(): { node, width }.
+local function barButton(label, onClick, opts)
+	return { button(label, onClick, opts), (opts and opts.width) or 120 }
 end
 
 local function scroll(content, w, h)
@@ -199,7 +206,7 @@ local BUTTON_GAP = 8
 local BUTTON_SLACK = 12 -- the game's button frame is a little wider than its size
 
 --- A bar of width `width`: `left` in `leftWidth`, then buttons pressed to the right edge.
--- `buttons` = { {node, width}, ... } (button() returns both).
+-- `buttons` = { {node, width}, ... } (barButton() makes them).
 local function bar(width, left, leftWidth, buttons)
 	local used = leftWidth
 	for i, b in ipairs(buttons) do used = used + b[2] + BUTTON_SLACK + (i > 1 and BUTTON_GAP or 0) end
@@ -474,10 +481,10 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 			local buttons = {}
 			if not working then
 				buttons = {
-					{ button(tr("New transfer"), function()
+					barButton(tr("New transfer"), function()
 						amounts:set({}); confirmed:set(nil); outcome:set(nil); note:set(nil); view:set("edit")
-					end, { width = 140 }) },
-					{ button(tr("Done"), closeWindow, { primary = true, width = 140 }) },
+					end, { width = 140 }),
+					barButton(tr("Done"), closeWindow, { primary = true, width = 140 }),
 				}
 			end
 			return frame({
@@ -534,9 +541,9 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 			end
 			for _i, b in ipairs(banner()) do list[#list + 1] = b end
 
-			local buttons = { { button(tr("Back"), function() note:set(nil); view:set("edit") end, { width = 140 }) } }
+			local buttons = { barButton(tr("Back"), function() note:set(nil); view:set("edit") end, { width = 140 }) }
 			if plan.moving > 0 then
-				buttons[#buttons + 1] = { button(allOk and tr("Transfer") or tr("Transfer what fits"), function()
+				buttons[#buttons + 1] = barButton(allOk and tr("Transfer") or tr("Transfer what fits"), function()
 					-- read everything again: the game kept running
 					local src2, dst2 = model.warehouse(src.entity), model.warehouse(dst.entity)
 					local fresh = planner.plan(src2, dst2, c.requests)
@@ -564,7 +571,7 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 						outcome:set(summary)
 						view:set("result")
 					end)
-				end, { enabled = commandProblem == nil, primary = true, width = 180 }) }
+				end, { enabled = commandProblem == nil, primary = true, width = 180 })
 			end
 			return frame({
 				scroll(block({ padding = { 6, 6, 6, 6 } }, vbox(list)), WIN_W - 32, BODY_H + 20),
@@ -721,14 +728,14 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 		end
 		local canReview = commandProblem == nil and plan ~= nil and #plan.goods > 0
 		local footer = bar(WIN_W - 32, text(summaryText, MUTED), 420, {
-			{ button(tr("Cancel"), closeWindow, { width = 140 }) },
-			{ button(tr("Review transfer"), function()
+			barButton(tr("Cancel"), closeWindow, { width = 140 }),
+			barButton(tr("Review transfer"), function()
 				confirmed:set({ plan = plan, requests = rows.requests })
 				picking:set(nil)
 				note:set(nil)
 				view:set("confirm")
 			end, { enabled = canReview, primary = true, width = 180,
-				tooltip = (not canReview and commandProblem) and tr(COMMAND_PROBLEMS[commandProblem] or commandProblem) or nil }) },
+				tooltip = (not canReview and commandProblem) and tr(COMMAND_PROBLEMS[commandProblem] or commandProblem) or nil }),
 		})
 
 		local body = {

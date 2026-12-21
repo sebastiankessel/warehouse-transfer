@@ -2,6 +2,12 @@
 
 ## v0.1.0 (not uploaded)
 
+Revision 7:
+- Fix: clicking Transfer dropped the game UI ("The same node appears more than once in the graph").
+  A helper returned a button's width as a second value. In the goods rows and the All goods / Clear
+  bar that number became an extra layout child, and the game read it as a node id. The spec mock now
+  refuses any layout child that is not a node.
+
 Revision 6:
 - Fix: Review transfer dropped the game UI ("Item of Component must be a layout").
 - Each good shows the game's cargo icon next to its name (also in review and result).
