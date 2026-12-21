@@ -12,6 +12,8 @@ screenshot scene below, in English, with revision 25 of the window.
 | `4.png` | See what fits, and why not | every status; the warning before a slot is replaced; the chosen warehouse and its slots |
 | `5.png` | Review, then transfer | the review; the result; both depots after the transfer |
 
+The cover has a title, a summary, the shot and the logo, and no line of facts (Seb's rule for all his covers).
+
 The script that built these cards and the source shots are in the project's shared files, not in this repo yet.
 Don't run `tools/mod_images.py` as it is: it still builds the old cover without a screenshot, over `0.png` and `1.png`.
 
