@@ -48,7 +48,7 @@ local function buttonFn()
 			orientation = builtin.type.Orientation.Horizontal,
 			children = {
 				builtin.Button{
-					meta = { tooltip = tr("Warehouse Transfer: move goods between your warehouses. No cost.") },
+					meta = { tooltip = tr("Warehouse Transfer: move goods between your warehouses.") },
 					content = builtin.TextView{ meta = { class = "font-scale-body" }, text = tr("Transfer") },
 					onClick = function()
 						diagnose()

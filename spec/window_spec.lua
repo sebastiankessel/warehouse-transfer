@@ -77,9 +77,10 @@ describe("window", function()
 		assert.truthy(t:find("WILL MOVE", 1, true))
 		assert.truthy(t:find("WON'T MOVE", 1, true))
 		assert.truthy(t:find("quality and age may not carry over", 1, true))
+		assert.falsy(t:lower():find("cost", 1, true), t)
 		t = mock.texts(click(inst, "Transfer what fits"))
 		assert.truthy(t:find("Moved 2 good(s) to Hillport Storage.", 1, true), t)
-		assert.truthy(t:find("Your money did not change.", 1, true), t)
+		assert.falsy(t:lower():find("money", 1, true), t) -- Seb: "No need to mention the money."
 		local store = mock.world.store
 		assert.equal(800, store[200][0].n[GRAIN])
 		assert.equal(700, store[100][0].n[GRAIN])

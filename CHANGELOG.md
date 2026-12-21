@@ -2,6 +2,10 @@
 
 ## v0.1.0 (not uploaded)
 
+Revision 8:
+- The window no longer talks about money: no "No cost" in the footer, review or tooltips, and no
+  money line after a transfer.
+
 Revision 7:
 - Fix: clicking Transfer dropped the game UI ("The same node appears more than once in the graph").
   A helper returned a button's width as a second value. In the goods rows and the All goods / Clear

@@ -467,16 +467,6 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 					and tr("Moved {n} good(s) to {dest}.", { n = movedGoods, dest = dst and dst.name or "?" })
 					or tr("Nothing was moved.")
 				table.insert(list, 1, heading(title))
-				local before, after = summary.moneyBefore, summary.moneyAfter
-				list[#list + 1] = gap(1, 8)
-				if before and after then
-					if before == after then
-						list[#list + 1] = text(tr("Your money did not change."), MUTED)
-					else
-						list[#list + 1] = text(wrap(tr("Your money changed by {d} while the transfer ran. The game kept running, so income can explain it.",
-							{ d = fmt(after - before) }), 110), AMBER)
-					end
-				end
 			end
 			local buttons = {}
 			if not working then
@@ -505,7 +495,7 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 			elseif plan.moving > 0 then title = tr("Not everything fits in {dest}", { dest = dst.name })
 			else title = tr("Nothing fits in {dest}", { dest = dst.name }) end
 			list[#list + 1] = heading(title)
-			list[#list + 1] = text(tr("From {src} to {dest}. No cost.", { src = src.name, dest = dst.name }), MUTED)
+			list[#list + 1] = text(tr("From {src} to {dest}.", { src = src.name, dest = dst.name }), MUTED)
 			list[#list + 1] = gap(1, 12)
 			if plan.moving > 0 then
 				local moving = { text(tr("WILL MOVE"), GREEN), gap(1, 4) }
@@ -719,12 +709,12 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 
 		-- footer -----------------------------------------------------------------------------------
 		local plan = rows.plan
-		local summaryText = tr("No cost")
+		local summaryText = ""
 		if plan and #plan.goods > 0 then
-			summaryText = tr("{ok} good(s) fit · {bad} have problems · No cost",
+			summaryText = tr("{ok} good(s) fit · {bad} have problems",
 				{ ok = #plan.goods - plan.problems, bad = plan.problems })
 		elseif src and dst then
-			summaryText = tr("Nothing selected · No cost")
+			summaryText = tr("Nothing selected")
 		end
 		local canReview = commandProblem == nil and plan ~= nil and #plan.goods > 0
 		local footer = bar(WIN_W - 32, text(summaryText, MUTED), 420, {
@@ -786,7 +776,7 @@ local CardBody = react.RegisterRecipe("Kesso247WarehouseTransferCardBody", funct
 			orientation = builtin.type.Orientation.Horizontal,
 			children = {
 				builtin.Button{
-					meta = { tooltip = tr("Move goods to another of your warehouses. No cost.") },
+					meta = { tooltip = tr("Move goods to another of your warehouses.") },
 					content = builtin.TextView{ meta = { class = "font-scale-body" }, text = tr("Transfer Stock to Another Warehouse") },
 					onClick = function()
 						local okOpen, err = pcall(openWindow, model.resolveWarehouse(entity) or entity)

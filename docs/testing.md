@@ -1,6 +1,6 @@
 # Testing Warehouse Transfer in the game
 
-Build 0.1.0, revision 7. Nobody has run this build in the game yet. It was written and tested
+Build 0.1.0, revision 8. Nobody has run this build in the game yet. It was written and tested
 offline only (56 specs with stand-ins for the engine and the GUI). Use a throwaway save.
 
 ## Setup
@@ -93,3 +93,5 @@ consoles. Tell me, and I'll change the description.
 - 2026-12-21, revision 6: clicking Transfer crashed with "The same node appears more than once in
   the graph". Our bug: a button's width (80, 130) slipped into layouts as an extra child, and the
   game showed node 80 or 130 (some other node) there. Fixed in revision 7.
+- 2026-12-21, revision 7: the transfer worked perfectly. Seb: "No need to mention the money." Revision 8
+  drops every money and cost line from the window.
