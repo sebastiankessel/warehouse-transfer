@@ -722,7 +722,8 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 		body[#body + 1] = footer
 		return frame(body)
 	end)
-	if ok then return node end
+	-- a recipe must return a layout ("Recipe child must be a layout"); frame() is a Component
+	if ok then return hbox({ node }) end
 	log.info("window render failed: " .. tostring(node))
 	return vbox({ text(tr("Warehouse Transfer hit an error. See stdout.txt."), RED), text(wrap(tostring(node), 90), MUTED) })
 end)

@@ -185,6 +185,10 @@ function mock.instance(node)
 		local ok, tree = pcall(node.fn, node.params)
 		current = saved
 		if not ok then error(tree, 0) end
+		-- the game's rule, seen in game: "Recipe child must be a layout"
+		if type(tree) ~= "table" or (tree.kind ~= "BoxLayout" and tree.kind ~= "TableLayout") then
+			error("Recipe child must be a layout (" .. tostring(node.name) .. " returned " .. tostring(type(tree) == "table" and tree.kind or tree) .. ")", 0)
+		end
 		inst.tree = tree
 		return tree
 	end

@@ -2,6 +2,10 @@
 
 ## v0.1.0 (not uploaded)
 
+Revision 5:
+- Fix: revision 4's window dropped the game UI ("Recipe child must be a layout"). The spec mock now
+  enforces that rule too.
+
 Revision 4:
 - The window opens centred (it measures itself once, then opens again in the middle).
 - Every good starts with its whole stock filled in. Clear sets all to 0, All goods fills them again.
