@@ -165,8 +165,9 @@ mode on, the mod description must say "needs debug mode". That also blocks conso
 
 1. Coloured outlines on the map while picking. "Pick on map" uses the next warehouse click.
 2. Distances in the destination list.
-3. Translations of the in-game texts (English only). They come before the first upload.
-4. Title card and feature cards.
+3. Feature cards (2.png, ...).
+
+The in-game texts are in all 13 game languages since revision 26; `python3 tools/check_strings.py` checks them.
 
 ## 9. Files
 

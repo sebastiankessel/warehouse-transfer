@@ -35,7 +35,7 @@ local LEFT_W, RIGHT_W = 560, 320
 local MAX_PART, MAX_TOP = 0.78, 0.12
 local DEFAULT_SCREEN_H = 900 -- until the window has measured itself
 local WIN_W = LEFT_W + RIGHT_W + 56 -- the content, padding and the gap between the columns
-local WRAP = 62 -- characters per line in the left column (TextViews do not wrap)
+local WRAP = 62 -- columns per line in the left column (TextViews do not wrap)
 
 local AMBER = { 0.94, 0.72, 0.25, 1 }
 local GREEN = { 0.44, 0.83, 0.60, 1 }
@@ -70,12 +70,45 @@ local function fmt(n)
 	return sign .. digits
 end
 
+-- Line breaking for every language. A character is one column wide, a Chinese, Japanese or Korean one
+-- two. Chinese and Japanese have no spaces, so a line may also break next to one of their characters,
+-- but not before closing punctuation or after an opening bracket. (By lead byte of the UTF-8
+-- character: E3-E9 and EF are Chinese, Japanese and their punctuation, EA-ED Korean.)
+local NO_LINE_START = {}
+for c in ("。 、 ， ． ！ ？ ： ； ） 」 』 】 ー ） . , ! ? : ; ) %"):gmatch("%S+") do NO_LINE_START[c] = true end
+local NO_LINE_END = { ["（"] = true, ["「"] = true, ["『"] = true, ["【"] = true, ["("] = true }
+
+--- The pieces of a word that a line break may separate: { { text, columns }, ... }.
+local function pieces(word)
+	local list, last = {}, nil
+	local lastBreaks = false
+	for c in word:gmatch("[^\128-\191][\128-\191]*") do
+		local lead = c:byte()
+		local breaks = (lead >= 0xE3 and lead <= 0xE9) or lead == 0xEF
+		local columns = (breaks or (lead >= 0xEA and lead <= 0xED)) and 2 or 1
+		if #list > 0 and not ((breaks or lastBreaks) and not NO_LINE_START[c] and not NO_LINE_END[last]) then
+			local piece = list[#list]
+			piece[1], piece[2] = piece[1] .. c, piece[2] + columns
+		else
+			list[#list + 1] = { c, columns }
+		end
+		last, lastBreaks = c, breaks
+	end
+	return list
+end
+
 local function wrap(value, width)
-	local lines, line = {}, ""
+	local lines, line, used = {}, "", 0
 	for word in tostring(value):gmatch("%S+") do
-		if line == "" then line = word
-		elseif #line + 1 + #word <= width then line = line .. " " .. word
-		else lines[#lines + 1] = line; line = word end
+		for i, piece in ipairs(pieces(word)) do
+			local space = (i == 1 and line ~= "") and " " or ""
+			if line == "" or used + #space + piece[2] <= width then
+				line, used = line .. space .. piece[1], used + #space + piece[2]
+			else
+				lines[#lines + 1] = line
+				line, used = piece[1], piece[2]
+			end
+		end
 	end
 	if line ~= "" then lines[#lines + 1] = line end
 	return table.concat(lines, "\n")
@@ -1069,4 +1102,4 @@ else
 	Card = react.RegisterRecipe("Kesso247WarehouseTransferCard", cardFn)
 end
 
-return { Card = Card, TransferWindow = TransferWindow, openWindow = openWindow }
+return { Card = Card, TransferWindow = TransferWindow, openWindow = openWindow, wrap = wrap }

@@ -120,3 +120,62 @@ describe("lua", function()
 		end
 	end)
 end)
+
+describe("strings.json", function()
+	local strings = load_json("strings.json")
+	local LOCALES = { "en", "de", "fr", "it", "es", "nl", "ja", "ko", "pl", "pt_BR", "ru", "zh_CN", "zh_TW" }
+	local function placeholders(s)
+		local t = {}
+		for p in s:gmatch("{%w+}") do t[#t + 1] = p end
+		table.sort(t)
+		return t
+	end
+	it("has every text in every game language, with the same placeholders", function()
+		for _, lang in ipairs(LOCALES) do
+			assert.truthy(strings[lang], lang .. " is missing")
+			for key in pairs(strings.en) do
+				local value = strings[lang][key]
+				assert.truthy(value and value ~= "", lang .. " lacks: " .. key)
+				assert.same(placeholders(key), placeholders(value))
+			end
+		end
+	end)
+	it("names the buttons in the descriptions as the window does", function()
+		local info = load_json("_metadata/modinfo.json")
+		for _, lang in ipairs({ "es", "de", "zh_CN" }) do
+			local description = info.localization[lang].description
+			for _, key in ipairs({ "Transfer Stock to Another Warehouse", "Transfer", "All", "All goods", "Pick on map", "Transfer what fits" }) do
+				assert.truthy(description:find(strings[lang][key], 1, true), lang .. " description lacks: " .. strings[lang][key])
+				if key ~= "All" and key ~= "Transfer" then
+					assert.falsy(description:find(key, 1, true), lang .. " description has the English: " .. key)
+				end
+			end
+		end
+	end)
+end)
+
+describe("wrap", function()
+	local wrap = require(MOD_ID .. "::/warehouse_transfer/window.lua").wrap
+	it("breaks at spaces and counts letters, not bytes", function()
+		assert.equal("one two\nthree", wrap("one two three", 8))
+		assert.equal("один два\nтри", wrap("один два три", 8))
+	end)
+	it("breaks Chinese and Japanese without spaces, two columns a character", function()
+		assert.equal("一二三四\n五六", wrap("一二三四五六", 8))
+	end)
+	it("never starts a line with closing punctuation or ends one with an opening bracket", function()
+		assert.equal("一二三\n四。五", wrap("一二三四。五", 8))
+		assert.equal("一二三\n（四）", wrap("一二三（四）", 8))
+	end)
+	it("keeps Korean words and Latin names whole", function()
+		assert.equal("창고를\n선택", wrap("창고를 선택", 8))
+		assert.equal("已将\nstdout.txt\n复制", wrap("已将stdout.txt复制", 8))
+	end)
+	it("loses no text in any language", function()
+		for lang, texts in pairs(load_json("strings.json")) do
+			for key, value in pairs(texts) do
+				assert.equal((value:gsub("%s", "")), (wrap(value, 40):gsub("%s", "")), lang .. ": " .. key)
+			end
+		end
+	end)
+end)

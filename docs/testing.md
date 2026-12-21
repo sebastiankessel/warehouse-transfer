@@ -162,3 +162,15 @@ U2 and R2 (the chosen warehouse first in the list) no longer apply.
 - [ ] V2. Change Warehouse goes back to the list, with search and Pick on map. The amounts stay.
 - [ ] V3. In each goods row the amount box lines up with All and None, and the status line sits right
       under them, before and after choosing a destination.
+
+## Revision 26 checks
+
+The window is translated into all 13 game languages. Long texts now wrap in Chinese and Japanese (no
+spaces) and at the right width in Russian.
+
+- [ ] W1. German or French: no button text is cut off, in the edit, review and result views.
+- [ ] W2. Chinese or Japanese: long lines (Use slot 6, the shared slot note, the review warning) break inside
+      their boxes, and no text runs past the window's edge.
+- [ ] W3. Russian: long lines use the full width of the column.
+- [ ] W4. The warehouse list: "slots free · fit fully" stays inside its button in every language checked.
+- [ ] W5. English looks the same as in revision 25.
