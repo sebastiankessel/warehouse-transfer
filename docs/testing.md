@@ -108,3 +108,15 @@ consoles. Tell me, and I'll change the description.
   amount shown. Revision 10. Seb also asked whether the warehouse loaded in / loaded out numbers can
   count the transfer: no known command does that; revision 10 logs the game's stock and cargo
   commands to check.
+- 2026-12-21, revision 19: in the screenshot scene Crude oil said "no storage" though South has liquid
+  slots, and goods slots could be offered for it. Seb also asked for less empty space and for the
+  chosen warehouse at the top of the list. Revision 20.
+
+## Revision 20 checks
+
+- [ ] R1. Screenshot scene, all goods, North to South: Crude oil says "Every slot for Crude oil in
+      South Depot holds another good" and offers slot 6 only (Fuel 500). Machines: no storage.
+- [ ] R2. The chosen destination is first in the list, also when the search does not match it.
+- [ ] R3. The window has no large empty area in the edit, review and result views. It stays on the
+      screen when many goods are listed.
+- [ ] R4. "SLOTS IN <dest>" shows every slot with its good, amount and bar.

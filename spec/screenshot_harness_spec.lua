@@ -45,11 +45,6 @@ local function install(capacity)
 		for e, c in pairs(world.components) do if c[ct] then ids[#ids + 1] = e end end
 		return ids
 	end
-	-- like the game: a fixed slot reports only its good
-	api.engine.util.stock.getStockCargoTypes = function(sl, sid)
-		local s = world.store[sl][sid]
-		return s.fixed and { s.fixed } or s.holds
-	end
 	local classes = { "bulk", "goods", "liquid", "flatbed" }
 	api.res.moduleRep = {
 		find = function(name)
@@ -77,7 +72,8 @@ local function install(capacity)
 			for id in pairs(ce.params.modules) do ids[#ids + 1] = id end
 			table.sort(ids)
 			for i, id in ipairs(ids) do
-				slots[i] = { holds = HOLDS[ce.params.modules[id].name:match("wh_(%a+)%.module")], capacity = capacity }
+				local class = ce.params.modules[id].name:match("wh_(%a+)%.module")
+				slots[i] = { holds = HOLDS[class], class = class:upper(), capacity = capacity }
 			end
 			nextId = nextId + 10
 			mock.warehouse(nextId, "New York Warehouse", slots)
@@ -143,6 +139,10 @@ describe("screenshot harness", function()
 			assert.equal(FUEL, by[CRUDE].overwritable[1].cargo)
 			assert.equal("no_storage", by[MACHINES].reason)
 			assert.equal(capacity * 0.5, by[FUEL].moved)
+			assert.equal(5, by[CRUDE].overwritable[1].stockId)
+			for _, i in ipairs({ 4, 6 }) do -- both liquid slots are set to Fuel
+				assert.equal(FUEL, dst.slots[i].fixed)
+			end
 		end
 	end)
 

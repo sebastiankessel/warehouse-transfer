@@ -272,7 +272,7 @@ local function chain(steps, done)
 	nextStep(true)
 end
 
-local function fillSteps(depot, d, shared)
+local function fillSteps(depot, d)
 	local steps = {}
 	for i, slot in ipairs(depot.slots) do
 		local stockId = i - 1
@@ -293,17 +293,9 @@ local function fillSteps(depot, d, shared)
 			local cargo, name
 			steps[#steps + 1] = function(nextStep)
 				local list = accepted(d, stockId)
-				if slot.lastOfList then
-					cargo = list[#list]
-					if cargo == nil then nextStep(false, label .. ": takes no goods") return end
-					shared.last = cargo
-					name = api.res.cargoTypeRep.getName(cargo)
-					nextStep(true)
-					return
-				end
 				for _i, short in ipairs(slot.goods) do
 					local id = cargoId(short)
-					if id and contains(list, id) and not (slot.notLastOfList and id == shared.last) then
+					if id and contains(list, id) then
 						cargo, name = id, short
 						break
 					end
@@ -322,7 +314,7 @@ local function fillSteps(depot, d, shared)
 				setAmount(d, stockId, amount, cargo, function(ok, why)
 					if ok and units(d, stockId, cargo) ~= amount then ok, why = false, "it holds another good" end
 					if ok then
-						log(string.format("%s: %d of %d %s%s", label, amount, stocks(d)[i].capacity, name, slot.lock and "" or " (not locked)"))
+						log(string.format("%s: %d of %d %s", label, amount, stocks(d)[i].capacity, name))
 					end
 					nextStep(ok, ok or (label .. ": could not fill it with " .. name .. ": " .. why))
 				end)
@@ -334,8 +326,26 @@ local function fillSteps(depot, d, shared)
 	return steps
 end
 
+--- Logs what the game says about each slot after filling.
+local function report(depot, d)
+	local function names(list)
+		local out = {}
+		for _i, v in ipairs(toList(list)) do
+			local name = type(v) == "number" and api.res.cargoTypeRep.getName(v) or v
+			out[#out + 1] = tostring(name):match("([^/]+)%.cargo$") or tostring(name)
+		end
+		return #out > 0 and table.concat(out, ",") or "-"
+	end
+	for i, s in ipairs(stocks(d)) do
+		local rule = s.cargoTypes
+		log(string.format("%s slot %d reads: set to %s, holds %s of %s, mixed %s, takes %s, rule classes %s, goods %s",
+			depot.name, i, tostring(s.cargoType), tostring(total(d, i - 1)), tostring(s.capacity), tostring(s.mixedTypes),
+			names(accepted(d, i - 1)), rule and names(rule.cargoClassesIncluded) or "?", rule and names(rule.cargoTypesIncluded) or "?"))
+	end
+end
+
 local function fill(found, done)
-	local steps, shared = {}, {}
+	local steps = {}
 	for _i, depot in ipairs(scene.depots) do
 		local d = found[depot.key]
 		steps[#steps + 1] = function(nextStep)
@@ -353,9 +363,15 @@ local function fill(found, done)
 				nextStep(true) -- a wrong name is no reason to stop
 			end)
 		end
-		for _j, s in ipairs(fillSteps(depot, d, shared)) do steps[#steps + 1] = s end
+		for _j, s in ipairs(fillSteps(depot, d)) do steps[#steps + 1] = s end
 	end
-	chain(steps, done)
+	chain(steps, function(ok, problem)
+		for _i, depot in ipairs(scene.depots) do
+			local okLog, err = pcall(report, depot, found[depot.key])
+			if not okLog then log("could not read the slots of", depot.name, err) end
+		end
+		done(ok, problem)
+	end)
 end
 
 -- The two buttons ----------------------------------------------------------------------------------

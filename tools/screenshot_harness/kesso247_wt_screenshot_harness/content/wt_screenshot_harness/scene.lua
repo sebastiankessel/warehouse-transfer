@@ -14,21 +14,16 @@ local POSITIONS = { { -4, 3 }, { 0, 3 }, { 4, 3 }, { -4, 7 }, { 0, 7 }, { 4, 7 }
 -- The game numbers the stocks in the order of the slot ids, which is the order of POSITIONS.
 -- Per slot: `class` (module), `goods` (the first one the slot takes is used), `fill` (share of the
 -- slot's capacity), `lock` (set the slot to the good first). No goods = empty.
--- `lastOfList`: filled without a lock. The game then uses the last good of the slot's own list
--- (docs/plan.md 4.4). Such a slot reports every liquid, so the window can offer to replace it; a slot
--- set to Fuel reports only Fuel.
--- `notLastOfList`: a good that slot does not hold.
 local TOOLS = { "tools", "furniture", "clothes" }
 local FUEL = { "fuel", "chemicals", "dyes" }
 scene.depots = {
-	-- South first: North's last good depends on what South's unlocked slot got
 	{ key = "south", name = "South Depot", dx = 60, slots = {
 		{ class = "bulk" },
 		{ class = "bulk" },
 		{ class = "goods" },
 		{ class = "liquid", goods = FUEL, fill = 0.5, lock = true },
 		{ class = "goods" },
-		{ class = "liquid", lastOfList = true, fill = 1 },
+		{ class = "liquid", goods = FUEL, fill = 1, lock = true },
 	} },
 	{ key = "north", name = "North Depot", dx = -60, slots = {
 		{ class = "bulk", goods = { "grain", "coal", "stone" }, fill = 1, lock = true },
@@ -36,7 +31,7 @@ scene.depots = {
 		{ class = "goods", goods = TOOLS, fill = 0.6, lock = true },
 		{ class = "liquid", goods = FUEL, fill = 0.8, lock = true },
 		{ class = "flatbed", goods = { "machines", "planks", "steel" }, fill = 0.1, lock = true },
-		{ class = "liquid", goods = { "crude_oil", "chemicals", "dyes", "rubber" }, notLastOfList = true, fill = 0.8, lock = true },
+		{ class = "liquid", goods = { "crude_oil", "rubber" }, fill = 0.8, lock = true },
 	} },
 }
 

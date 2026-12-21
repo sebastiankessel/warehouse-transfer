@@ -18,6 +18,7 @@
 --   deps.makeLogEntry(entity, entries) -> cmd or nil         (api.cmd.makeJournalLogEntryCmd, optional)
 --   deps.logEntries(entity, name) -> number of entries of a logbook entry (optional, 0 if none)
 --   deps.gameTime() -> game time in ms (optional; a 0 start and its first amount need different times)
+--   deps.exists(entity) -> false when the entity is gone (optional)
 --   deps.hold(after, label, fn) -> runs fn once the game time is later than `after` (pending.add)
 --
 -- Counters: the warehouse window's Statistics chart reads the warehouse's logbook entries
@@ -68,6 +69,10 @@ function executor.gameDeps()
 		end or nil,
 		gameTime = pending.gameTime,
 		hold = pending.add,
+		exists = function(entity)
+			local ok, there = pcall(api.engine.entityExists, entity)
+			return not ok or there ~= false
+		end,
 		logEntries = function(entity, name)
 			local ok, n = pcall(function()
 				local book = api.engine.getComponent(entity, api.type.ComponentType.LOG_BOOK)
@@ -350,7 +355,11 @@ local function addCounters(deps, src, dst, result, started, done)
 			if t ~= nil and deps.hold ~= nil and okNow and type(now) == "number" and now <= t then
 				result.counters[side[1]] = "held"
 				result.held = true
-				deps.hold(t, label, function() write(function() end) end)
+				deps.hold(t, label, function()
+					-- the warehouse can be bulldozed while the game is paused: nothing to count any more
+					if deps.exists and not deps.exists(side[2]) then return end
+					write(function() end)
+				end)
 				nextStep(true)
 				return
 			end

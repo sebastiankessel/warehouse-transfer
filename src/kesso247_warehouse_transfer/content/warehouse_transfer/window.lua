@@ -30,7 +30,9 @@ local planner = require(MOD .. "::/warehouse_transfer/planner.lua")
 local executor = require(MOD .. "::/warehouse_transfer/executor.lua")
 
 local WINDOW_ID = "kesso247-warehouse-transfer-window"
-local LEFT_W, RIGHT_W, BODY_H = 560, 320, 440
+local LEFT_W, RIGHT_W = 560, 320
+-- The window is as tall as its content. A list gets a scroll bar only when it is taller than this:
+local GOODS_H, LIST_H, SLOTS_H, REVIEW_H = 400, 186, 200, 460
 local WIN_W = LEFT_W + RIGHT_W + 56 -- the content, padding and the gap between the columns
 local WRAP = 62 -- characters per line in the left column (TextViews do not wrap)
 
@@ -128,7 +130,7 @@ local COMMAND_PROBLEMS = {
 -- "secondary"; an inline styleSheet without a class leaves a Button looking like plain text.
 
 local PANEL = { 0.13, 0.15, 0.17, 1 }
-local PANEL_SELECTED = { 0.16, 0.24, 0.17, 1 }
+local BAR_EMPTY = { 0.28, 0.30, 0.33, 1 }
 
 local function style(def)
 	local padding = def.padding
@@ -191,7 +193,17 @@ local function barButton(label, onClick, opts)
 	return { button(label, onClick, opts), (opts and opts.width) or 120 }
 end
 
-local function scroll(content, w, h)
+-- Rough heights, only to decide whether a list needs a scroll bar (the game lays out the rest).
+local LINE_H, BUTTON_H = 24, 40
+
+--- `content` in a scroll area of `maxH` when its rough height `est` is more than that, else as it is.
+local scroll
+local function fit(content, w, est, maxH)
+	if est > maxH then return scroll(content, w, maxH) end
+	return block({ size = { w, -1 } }, content)
+end
+
+function scroll(content, w, h)
 	return builtin.ScrollArea{
 		meta = { styleSheet = style{ size = { w, h }, maxSize = { w, h } } },
 		horizontalPolicy = builtin.type.ScrollBarPolicy.AlwaysOff,
@@ -277,7 +289,8 @@ local function measured(left, top, right, bottom)
 	local w, h = right - left, bottom - top
 	if w <= 0 or h <= 0 then return end
 	local x = math.max(0.01, math.min(0.99 - w, (1 - w) / 2))
-	local y = math.max(0.01, math.min(0.95 - h, (1 - h) / 2))
+	-- the window grows with its content after this, so it never starts lower than a fifth of the screen
+	local y = math.max(0.01, math.min(0.95 - h, (1 - h) / 2, 0.2))
 	session.place = { x = x, y = y }
 	log.info(string.format("window measured %.3f x %.3f, centred at %.3f, %.3f", w, h, x, y))
 	if math.abs(x - left) > 0.01 or math.abs(y - top) > 0.01 then
@@ -396,9 +409,60 @@ local function matches(entity, needle)
 	return name:lower():find(needle, 1, true) ~= nil
 end
 
---- The frame every view of the window uses: the same size, so the window stays centred.
+--- The rough height of a good's row in the edit view.
+local function rowHeight(g)
+	local h = 16 + 40 + 4 + LINE_H + 6
+	if g == nil then return h end
+	if g.status == "partial" then h = h + BUTTON_H + 4 end
+	return h + (#(g.wipes or {}) + #(g.overwritable or {})) * (2 * LINE_H + BUTTON_H + 10)
+end
+
+local CLASS_ICONS = { BULK = "bulk", GOODS = "goods", LIQUID = "liquid", FLATBED = "flatbed" }
+
+--- The slots of the chosen destination: class, good, amount and a bar for how full each one is.
+local SLOT_ROW_H = 40
+local function slotSummary(m, width)
+	local rows = {}
+	for _i, slot in ipairs(m.slots) do
+		local good, n = slot.fixed, slot.count
+		for cargo, units in pairs(slot.counts) do
+			if good == nil and units > 0 then good = cargo end
+		end
+		local name
+		if slot.mixed then name = tr("Shared slot")
+		elseif good == nil then name = tr("Empty")
+		else name = model.cargoName(good) end
+		local icon = gap(ICON, ICON)
+		if good and not slot.mixed then
+			icon = cargoIcon(good)
+		elseif CLASS_ICONS[slot.class] then
+			icon = block({ size = { ICON, ICON } }, builtin.ImageView{
+				path = "::/warehouses/icons/wh_" .. CLASS_ICONS[slot.class] .. ".tga",
+				scaling = builtin.type.ImageViewScaling.AutoFit,
+				meta = { styleSheet = style{ size = { ICON, ICON }, maxSize = { ICON, ICON } } },
+			})
+		end
+		local barW = width - ICON - 8
+		local filled = 0
+		if slot.capacity > 0 then filled = math.floor(barW * math.min(1, n / slot.capacity) + 0.5) end
+		local parts = {}
+		if filled > 0 then parts[#parts + 1] = block({ size = { filled, 4 }, backgroundColor = GREEN }, gap(filled, 4)) end
+		if filled < barW then parts[#parts + 1] = block({ size = { barW - filled, 4 }, backgroundColor = BAR_EMPTY }, gap(barW - filled, 4)) end
+		if #rows > 0 then rows[#rows + 1] = gap(1, 6) end
+		rows[#rows + 1] = hbox({ icon, gap(8, 1), vbox({
+			hbox({
+				block({ size = { barW - 110, -1 } }, text((slot.stockId + 1) .. ". " .. name, good and WHITE or MUTED)),
+				block({ size = { 110, -1 } }, text(tr("{n} of {max}", { n = fmt(n), max = fmt(slot.capacity) }), MUTED)),
+			}),
+			hbox(parts),
+		}) })
+	end
+	return vbox(rows), #m.slots * SLOT_ROW_H
+end
+
+--- The frame every view of the window uses: always the same width, as tall as its content.
 local function frame(children)
-	return block({ size = { WIN_W, BODY_H + 120 }, padding = { 12, 16, 12, 16 } }, vbox(children))
+	return block({ size = { WIN_W, -1 }, padding = { 12, 16, 12, 16 } }, vbox(children))
 end
 
 local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent", function()
@@ -533,7 +597,7 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 				}
 			end
 			return frame({
-				scroll(block({ padding = { 6, 6, 6, 6 } }, vbox(list)), WIN_W - 32, BODY_H + 20),
+				fit(block({ padding = { 6, 6, 6, 6 } }, vbox(list)), WIN_W - 32, 12 + #list * LINE_H, REVIEW_H),
 				gap(1, 12),
 				bar(WIN_W - 32, text(""), 200, buttons),
 			})
@@ -552,6 +616,17 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 			list[#list + 1] = heading(title)
 			list[#list + 1] = text(tr("From {src} to {dest}.", { src = src.name, dest = dst.name }), MUTED)
 			list[#list + 1] = gap(1, 12)
+			-- what moves and what stays, side by side when there are both
+			local both = plan.moving > 0 and plan.problems > 0
+			local panelW = both and math.floor((WIN_W - 72) / 2) or (WIN_W - 60)
+			local panels = {}
+			local est = 5 * LINE_H
+			local tallest = 0
+			local function addPanel(children, lines)
+				if #panels > 0 then panels[#panels + 1] = gap(12, 1) end
+				panels[#panels + 1] = block({ size = { panelW, -1 }, backgroundColor = PANEL, padding = { 8, 10, 8, 10 } }, vbox(children))
+				tallest = math.max(tallest, 16 + lines * (ICON + 2))
+			end
 			if plan.moving > 0 then
 				local moving = { text(tr("WILL MOVE"), GREEN), gap(1, 4) }
 				for _i, g in ipairs(plan.goods) do
@@ -564,22 +639,32 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 						moving[#moving + 1] = withIcon(g.cargo, text(line, g.moved < g.requested and AMBER or WHITE))
 					end
 				end
-				list[#list + 1] = block({ size = { WIN_W - 60, -1 }, backgroundColor = PANEL, padding = { 8, 10, 8, 10 } }, vbox(moving))
-				list[#list + 1] = gap(1, 10)
+				addPanel(moving, #moving)
 			end
 			if plan.problems > 0 then
 				local wont = { text(tr("WON'T MOVE"), RED), gap(1, 4) }
+				local width = both and 46 or 96
+				local wrapped = 0
+				local function stays(cargo, line)
+					local value = wrap(line, width)
+					wrapped = wrapped + select(2, value:gsub("\n", ""))
+					wont[#wont + 1] = withIcon(cargo, text(value, RED))
+				end
 				for _i, g in ipairs(plan.goods) do
 					local name = model.cargoName(g.cargo)
 					if g.status == "partial" then
-						wont[#wont + 1] = withIcon(g.cargo, text(tr("{good}, the rest: {n} stay. No more space.", { good = name, n = fmt(g.requested - g.moved) }), RED))
+						stays(g.cargo, tr("{good}, the rest: {n} stay. No more space.", { good = name, n = fmt(g.requested - g.moved) }))
 					elseif g.status == "none" then
-						wont[#wont + 1] = withIcon(g.cargo, text(wrap(name .. " " .. fmt(g.requested) .. ": "
-							.. tr(REASONS[g.reason] or "Does not fit.", { dest = dst.name, good = name }), 96), RED))
+						stays(g.cargo, name .. " " .. fmt(g.requested) .. ": "
+							.. tr(REASONS[g.reason] or "Does not fit.", { dest = dst.name, good = name }))
 					end
 				end
-				list[#list + 1] = block({ size = { WIN_W - 60, -1 }, backgroundColor = PANEL, padding = { 8, 10, 8, 10 } }, vbox(wont))
+				addPanel(wont, #wont + wrapped)
+			end
+			if #panels > 0 then
+				list[#list + 1] = hbox(panels)
 				list[#list + 1] = gap(1, 10)
+				est = est + tallest
 			end
 			local changes = {}
 			for _i, g in ipairs(plan.goods) do
@@ -599,6 +684,7 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 				del[#del + 1] = text(tr("This can't be undone after the transfer."), RED)
 				list[#list + 1] = block({ size = { WIN_W - 60, -1 }, backgroundColor = PANEL, padding = { 8, 10, 8, 10 } }, vbox(del))
 				list[#list + 1] = gap(1, 10)
+				est = est + 26 + #del * (ICON + 2)
 			end
 			if plan.moving > 0 then
 				list[#list + 1] = text(wrap(tr("Moved goods are created again at the destination. Their quality and age may not carry over."), 110), AMBER)
@@ -629,7 +715,7 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 				end, { enabled = commandProblem == nil, primary = true, width = 180 })
 			end
 			return frame({
-				scroll(block({ padding = { 6, 6, 6, 6 } }, vbox(list)), WIN_W - 32, BODY_H + 20),
+				fit(block({ padding = { 6, 6, 6, 6 } }, vbox(list)), WIN_W - 32, est, REVIEW_H),
 				gap(1, 12),
 				bar(WIN_W - 32, text(""), 200, buttons),
 			})
@@ -648,10 +734,10 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 			local entities = {}
 			for _i, e in ipairs(owned) do if matches(e, needle) then entities[#entities + 1] = e end end
 			sortByName(entities, function(e) return model.entityName(e) or "" end)
-			left[#left + 1] = scroll(warehouseList(entities, nil, function(e) source:set(e); amounts:set({}) end, function(m)
+			left[#left + 1] = fit(warehouseList(entities, nil, function(e) source:set(e); amounts:set({}) end, function(m)
 				local n = #planner.sourceGoods(m).goods
 				return tr("{n} good(s) that can move", { n = n })
-			end, LEFT_W - 40), LEFT_W, BODY_H - 120)
+			end, LEFT_W - 40), LEFT_W, #entities * 62, GOODS_H)
 		else
 			local goods = planner.sourceGoods(src)
 			local list = {}
@@ -686,6 +772,7 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 			})
 			left[#left + 1] = gap(1, 8)
 			local goodRows = {}
+			local goodsH = 0
 			if #list == 0 then
 				goodRows[#goodRows + 1] = text(tr("This warehouse holds no goods the mod can move."), MUTED)
 			end
@@ -733,6 +820,7 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 					row[#row + 1] = gap(1, 4)
 					row[#row + 1] = text(tr("Not moving."), MUTED)
 				end
+				goodsH = goodsH + rowHeight(value > 0 and planByCargo[cargo] or nil)
 				if #goodRows > 0 then goodRows[#goodRows + 1] = gap(1, 6) end
 				goodRows[#goodRows + 1] = block({ size = { LEFT_W - 20, -1 }, backgroundColor = PANEL, padding = { 8, 10, 8, 10 } }, vbox(row))
 			end
@@ -744,7 +832,7 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 				goodRows[#goodRows + 1] = text(wrap(tr("{n} {good} sit in a shared slot. The mod can't move goods from shared slots.",
 					{ n = fmt(s.n), good = model.cargoName(s.cargo) }), WRAP), MUTED)
 			end
-			left[#left + 1] = scroll(vbox(goodRows), LEFT_W, BODY_H - 110)
+			left[#left + 1] = fit(vbox(goodRows), LEFT_W, goodsH + #stuck * 2 * LINE_H, GOODS_H)
 
 			rows.plan = plan
 			rows.requests = requests
@@ -768,11 +856,13 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 		if src ~= nil then
 			local entities = {}
 			for _i, e in ipairs(owned) do
-				if e ~= src.entity and matches(e, needle) then entities[#entities + 1] = e end
+				if e ~= src.entity and e ~= dstEntity and matches(e, needle) then entities[#entities + 1] = e end
 			end
 			sortByName(entities, function(e) return model.entityName(e) or "" end)
+			-- the chosen destination is always the first one, whatever the search says
+			if dst then table.insert(entities, 1, dstEntity) end
 			local requests = rows.requests or {}
-			right[#right + 1] = scroll(warehouseList(entities, dstEntity, function(e) dest:set(e); note:set(nil) end, function(m)
+			right[#right + 1] = fit(warehouseList(entities, dstEntity, function(e) dest:set(e); note:set(nil) end, function(m)
 				local s = planner.slotSummary(m)
 				local line = tr("{free} of {all} slots free", { free = s.free, all = s.usable })
 				if #requests > 0 then
@@ -780,7 +870,14 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 					line = line .. " · " .. tr("{ok} of {n} fit fully", { ok = #p.goods - p.problems, n = #p.goods })
 				end
 				return line
-			end, RIGHT_W - 24), RIGHT_W, BODY_H - 110)
+			end, RIGHT_W - 24), RIGHT_W, #entities * 62, LIST_H)
+			if dst then
+				local summary, summaryH = slotSummary(dst, RIGHT_W - 24)
+				right[#right + 1] = gap(1, 12)
+				right[#right + 1] = heading(tr("SLOTS IN {dest}", { dest = dst.name }))
+				right[#right + 1] = gap(1, 6)
+				right[#right + 1] = fit(summary, RIGHT_W, summaryH, SLOTS_H)
+			end
 		else
 			right[#right + 1] = text(wrap(tr("Choose the source first."), 40), MUTED)
 		end
@@ -808,9 +905,9 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 
 		local body = {
 			hbox({
-				block({ size = { LEFT_W, BODY_H } }, vbox(left)),
+				block({ size = { LEFT_W, -1 } }, vbox(left)),
 				gap(24, 1),
-				block({ size = { RIGHT_W, BODY_H } }, vbox(right)),
+				block({ size = { RIGHT_W, -1 } }, vbox(right)),
 			}),
 		}
 		for _i, b in ipairs(banner()) do body[#body + 1] = b end

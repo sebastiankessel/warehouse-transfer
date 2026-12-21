@@ -122,10 +122,10 @@ describe("window", function()
 	it("finds slots set to another good that the game reports with that good only (Seb's Grain case)", function()
 		mock.warehouse(600, "Bideford Warehouse", { { fixed = GRAIN, capacity = 500, n = { [GRAIN] = 64 } } })
 		mock.warehouse(700, "Bideford Warehouse North", {
-			{ fixed = FUEL, holds = { FUEL, GRAIN }, reports = { FUEL }, capacity = 200, n = { [FUEL] = 45 } },
-			{ fixed = OIL, holds = { OIL, GRAIN }, reports = { OIL }, capacity = 200, n = { [OIL] = 10 } },
+			{ fixed = FUEL, holds = { FUEL, GRAIN }, capacity = 200, n = { [FUEL] = 45 } },
+			{ fixed = OIL, holds = { OIL, GRAIN }, capacity = 200, n = { [OIL] = 10 } },
 			{ mixed = true, holds = { GRAIN, FUEL, OIL }, capacity = 400 },
-			{ fixed = COAL, type = 9, capacity = 200 },
+			{ fixed = COAL, capacity = 200 },
 		})
 		local inst = openFromModButton()
 		click(inst, "Bideford Warehouse")
@@ -134,7 +134,7 @@ describe("window", function()
 		assert.falsy(flat:find("only in shared slots", 1, true), t)
 		assert.truthy(flat:find("Slot 1 could take 64 Grain, but it is set to Fuel and holds 45 Fuel", 1, true), t)
 		assert.truthy(flat:find("Slot 2 could take 64 Grain, but it is set to Crude_oil and holds 10 Crude_oil", 1, true), t)
-		assert.falsy(flat:find("Slot 4", 1, true), t) -- another stock type
+		assert.falsy(flat:find("Slot 4", 1, true), t) -- a slot for Coal only
 		click(inst, "Use slot 2")
 		click(inst, "Review transfer")
 		t = mock.texts(click(inst, "Transfer"))
@@ -144,6 +144,69 @@ describe("window", function()
 		assert.equal(64, slots[1].n[GRAIN])
 		assert.equal(FUEL, slots[0].fixed)
 		assert.equal(45, slots[0].n[FUEL])
+	end)
+
+	it("knows a set slot by its class: any other liquid, and nothing else", function()
+		local TOOLS, MACHINES = 20, 21
+		for _, noRule in ipairs({ false, true }) do
+			mock.warehouse(500, "North Depot", {
+				{ fixed = OIL, capacity = 500, n = { [OIL] = 400 } },
+				{ fixed = MACHINES, capacity = 500, n = { [MACHINES] = 50 } },
+			})
+			mock.warehouse(400, "South Depot", {
+				{ holds = { GRAIN, COAL }, class = "BULK", capacity = 500 },
+				{ fixed = TOOLS, class = "GOODS", noRule = noRule, capacity = 500, n = { [TOOLS] = 5 } },
+				{ fixed = FUEL, class = "LIQUID", noRule = noRule, capacity = 500, n = { [FUEL] = 500 } },
+				{ holds = { FUEL, OIL }, class = "LIQUID", noRule = noRule, capacity = 500, n = { [FUEL] = 100 } }, -- filled, not set
+			})
+			local inst = openFromModButton()
+			click(inst, "North Depot")
+			local t = mock.texts(click(inst, "South Depot")):gsub("\n", " ")
+			assert.truthy(t:find("Every slot for Crude_oil in South Depot holds another good.", 1, true), t)
+			assert.truthy(t:find("South Depot has no storage for Machines.", 1, true), t)
+			assert.truthy(mock.button(inst.tree, "Use slot 3"), t)
+			assert.truthy(mock.button(inst.tree, "Use slot 4"), t)
+			assert.falsy(mock.button(inst.tree, "Use slot 1"), t)
+			assert.falsy(mock.button(inst.tree, "Use slot 2"), t) -- a goods slot was offered in revision 19
+		end
+	end)
+
+	it("keeps the chosen destination on top, also when the search does not match it", function()
+		mock.warehouse(400, "Aberdeen Yard", { { fixed = GRAIN, capacity = 500 } })
+		local inst = openFromModButton()
+		click(inst, "Riverside Depot")
+		local function order()
+			local a = mock.texts(inst.tree)
+			return a:find("Hillport Storage\n", 1, true), a:find("Aberdeen Yard\n", 1, true)
+		end
+		local h, a = order()
+		assert.truthy(a < h)
+		click(inst, "Hillport Storage")
+		h, a = order()
+		assert.truthy(h < a)
+		for _, n in ipairs(mock.nodes(inst.tree)) do
+			if n.kind == "TextInputField" and n.props.placeholderText == "Search warehouses" then n.props.onTyping("aber") break end
+		end
+		inst.render()
+		h, a = order()
+		assert.truthy(h and a and h < a)
+	end)
+
+	it("shows the slots of the chosen destination, and scrolls only when a list is long", function()
+		local inst = openFromModButton()
+		click(inst, "Riverside Depot")
+		assert.falsy(mock.texts(inst.tree):find("SLOTS IN", 1, true))
+		click(inst, "Hillport Storage")
+		local t = mock.texts(inst.tree)
+		assert.truthy(t:find("SLOTS IN Hillport Storage", 1, true), t)
+		assert.truthy(t:find("1. Grain\n300 of 800", 1, true), t)
+		assert.truthy(t:find("2. Empty\n0 of 500", 1, true), t)
+		assert.is_nil(mock.find(inst.tree, "ScrollArea"))
+		click(inst, "Review transfer")
+		assert.is_nil(mock.find(inst.tree, "ScrollArea"))
+		for i = 1, 12 do mock.warehouse(1000 + i * 10, "Yard " .. i, { { fixed = GRAIN } }) end
+		inst = openFromModButton()
+		assert.truthy(mock.find(inst.tree, "ScrollArea"))
 	end)
 
 	it("can take back the replace before the review", function()
@@ -245,7 +308,7 @@ describe("window", function()
 		end
 		assert.truthy(mock.windows.opened, "the window should be open again")
 		local found = false
-		for _, l in ipairs(LOG) do if l:find("window measured 0.600 x 0.500, centred at 0.200, 0.250", 1, true) then found = true end end
+		for _, l in ipairs(LOG) do if l:find("window measured 0.600 x 0.500, centred at 0.200, 0.200", 1, true) then found = true end end
 		assert.truthy(found, table.concat(LOG, "\n"))
 	end)
 

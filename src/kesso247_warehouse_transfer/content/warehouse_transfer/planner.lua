@@ -14,6 +14,11 @@ local function contains(list, x)
 	return false
 end
 
+--- Whether a slot can be set to a good (model.lua, acceptedBy); `holds` is only what the game reports.
+local function accepts(slot, cargo)
+	return contains(slot.accepts or slot.holds, cargo)
+end
+
 function planner.kind(slot)
 	if slot.mixed then return "mixed" end
 	if slot.fixed then return "fixed" end
@@ -144,7 +149,7 @@ function planner.plan(src, dst, requests)
 							g.credits[#g.credits + 1] = { stockId = slot.stockId, lock = false, add = add }
 							remaining = remaining - add
 						end
-					elseif contains(slot.holds, cargo) then
+					elseif accepts(slot, cargo) then
 						acceptsUsable = true
 						-- holds another good: only usable when empty (step 2)
 						if slot.count > 0 then blocked = true end
@@ -172,7 +177,7 @@ function planner.plan(src, dst, requests)
 				local offers = {}
 				for _j, slot in ipairs(dst.slots) do
 					local k = planner.kind(slot)
-					if k ~= "mixed" and planner.slotGood(slot) ~= cargo and contains(slot.holds, cargo)
+					if k ~= "mixed" and planner.slotGood(slot) ~= cargo and accepts(slot, cargo)
 						and not claimed[slot.stockId] and slot.capacity > 0 and (slot.fixed or slot.count > 0) then
 						local other, n = soleOther(slot, cargo)
 						if other then

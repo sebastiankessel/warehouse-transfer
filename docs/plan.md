@@ -92,9 +92,12 @@ amounts and the destination. The transfer is free. The mod does not move goods t
 3. The mod changes the type of a slot that is set to (or holds) a different good only when the
    player selects that slot ("Use slot N"). The window shows the good and its amount first. The
    lock deletes that good.
-4. The game reports only the set good for a slot that is set to a good. The mod adds the goods of
-   the other slots of the same stock `type` in the warehouse. The lock command rejects a good the
-   slot does not take; the executor checks the lock.
+4. The game reports only the set good for a slot that is set to a good, and can do the same for a
+   filled slot that is not set. The mod therefore reads the slot's own rule, a `CargoTypeSet`: a
+   vanilla slot includes one cargo class (BULK, GOODS, LIQUID or FLATBED). If the rule is not
+   readable, the mod takes the goods that share a class with the reported good, without UNIVERSAL.
+   It never takes the goods of other slots (revisions 10 to 19 did, and that gave wrong "no storage"
+   texts and wrong replace offers). The executor still checks the lock.
 
 ## 5. Transfer algorithm
 

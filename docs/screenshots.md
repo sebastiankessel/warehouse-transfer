@@ -27,13 +27,12 @@ modules and fills them. Amounts are for slots of 500; with another capacity they
 | 3 | goods: Tools 300 | goods: empty |
 | 4 | liquid: Fuel 400 | liquid: Fuel 250, set to Fuel |
 | 5 | flatbed: Machines 50 | goods: empty |
-| 6 | liquid: Crude oil 400 | liquid: full, not set to a good |
+| 6 | liquid: Crude oil 400 | liquid: Fuel 500 (full), set to Fuel |
 
 With all goods selected, North to South shows: Grain and Tools fit, Fuel fits in part (250 of 400), Machines have no
 storage there, and Crude oil finds its slots taken, with the offer to replace the good in slot 6.
 
-The game itself picks the good in South's slot 6 (the last liquid of the slot's list). If that is Crude oil, North
-gets another liquid instead of Crude oil. The log says which goods were used.
+After filling, the log lists what the game reports for each slot: set good, amount, goods it takes and its rule.
 
 ### Using the harness
 

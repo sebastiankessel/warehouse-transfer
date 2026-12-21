@@ -6,7 +6,7 @@
 -- A slot:
 --   { stockId (0-based), mixed (bool), capacity, fixed (cargo id or nil), holds (cargo ids),
 --     count (all units), counts (cargo id -> units), type (the engine's stock type),
---     borrowed (bool: holds came from other slots of the same type, see readSlots) }
+--     accepts (cargo ids the slot can be set to, see acceptedBy), class ("BULK", ... or nil) }
 local log = require("kesso247_warehouse_transfer::/warehouse_transfer/log.lua")
 
 local model = {}
@@ -81,6 +81,73 @@ function model.fixedNow(stockList, stockId)
 	return model.cargoId(s.cargoType)
 end
 
+local cargoTable -- cargo id -> { name, classes = { class -> true } }, for all goods of the game
+local function allCargos()
+	if cargoTable then return cargoTable end
+	local out, any = {}, false
+	local ok, err = pcall(function()
+		for id, name in pairs(api.res.cargoTypeRep.getAll()) do
+			local classes = {}
+			for _i, c in ipairs(toList(api.res.cargoTypeRep.get(id).cargoClasses)) do classes[tostring(c)] = true end
+			out[id] = { name = name, classes = classes }
+			any = true
+		end
+	end)
+	if not ok then log.once("could not read the cargo classes: " .. tostring(err)) end
+	if ok and any then cargoTable = out end
+	return out
+end
+
+local function set(list)
+	local out, n = {}, 0
+	for _i, v in ipairs(toList(list)) do out[tostring(v)] = true n = n + 1 end
+	return out, n
+end
+
+local function overlaps(classes, wanted)
+	for c in pairs(classes) do if wanted[c] then return true end end
+	return false
+end
+
+--- The goods a slot can be set to, and its cargo class when it has exactly one.
+-- 1. The slot's own rule, a CargoTypeSet (api/engine.d.tl:1138, api/type.d.tl:3952): the vanilla modules
+--    include one class each, BULK, GOODS, LIQUID or FLATBED (warehouse.script.lua, result.addStock).
+-- 2. Without a readable rule: the goods that share a class with the good the slot reports, not
+--    counting UNIVERSAL, which every good has (cargoClasses in the .cargo files).
+-- Goods the game reports for the slot always count.
+local function acceptedBy(slot)
+	local accepts, class = {}, nil
+	for _i, cargo in ipairs(slot.holds) do accepts[#accepts + 1] = cargo end
+	if slot.mixed then return accepts, nil end
+	local cargos = allCargos()
+	local classes, nClasses, types, nTypes, noClasses, noTypes = {}, 0, {}, 0, {}, {}
+	pcall(function()
+		local rule = slot.rule
+		if rule == nil then return end
+		classes, nClasses = set(rule.cargoClassesIncluded)
+		types, nTypes = set(rule.cargoTypesIncluded)
+		noClasses = set(rule.cargoClassesExcluded)
+		noTypes = set(rule.cargoTypesExcluded)
+	end)
+	if nClasses + nTypes == 0 and #slot.holds == 1 and cargos[slot.holds[1]] then
+		for c in pairs(cargos[slot.holds[1]].classes) do
+			if c ~= "UNIVERSAL" then classes[c] = true nClasses = nClasses + 1 end
+		end
+	end
+	if nClasses == 1 then class = next(classes) end
+	local ids = {}
+	for id in pairs(cargos) do ids[#ids + 1] = id end
+	table.sort(ids)
+	for _i, id in ipairs(ids) do
+		local c = cargos[id]
+		if (types[c.name] or overlaps(c.classes, classes)) and not noTypes[c.name]
+			and not overlaps(c.classes, noClasses) and not contains(accepts, id) then
+			accepts[#accepts + 1] = id
+		end
+	end
+	return accepts, class
+end
+
 --- The slots of a stock list.
 function model.readSlots(stockList)
 	local slots = {}
@@ -94,6 +161,7 @@ function model.readSlots(stockList)
 			capacity = tonumber(s.capacity) or 0,
 			fixed = model.cargoId(s.cargoType),
 			type = s.type,
+			rule = s.cargoTypes,
 			holds = {},
 			counts = {},
 		}
@@ -107,23 +175,11 @@ function model.readSlots(stockList)
 		if slot.fixed and not contains(slot.holds, slot.fixed) then slot.holds[#slot.holds + 1] = slot.fixed end
 		slots[#slots + 1] = slot
 	end
-	-- A slot that is fixed to a good reports only that good (seen in game: a slot fixed to another
-	-- good did not list Grain, though the game lets the player set it to Grain). Such a slot gets the
-	-- goods of the other slots of the same stock type. The lock command still has the last word: it
-	-- works only for goods the slot really takes, and the executor checks it.
+	-- A slot that is set to a good reports only that good, and so does a filled slot that is not set
+	-- (both seen in game), though the player can set it to any good of its class.
 	for _i, slot in ipairs(slots) do
-		if slot.fixed and not slot.mixed and #slot.holds <= 1 and slot.type ~= nil then
-			for _j, other in ipairs(slots) do
-				if other ~= slot and other.type == slot.type then
-					for _k, cargo in ipairs(other.holds) do
-						if not contains(slot.holds, cargo) then
-							slot.holds[#slot.holds + 1] = cargo
-							slot.borrowed = true
-						end
-					end
-				end
-			end
-		end
+		slot.accepts, slot.class = acceptedBy(slot)
+		slot.rule = nil
 	end
 	for _i, slot in ipairs(slots) do
 		slot.count = model.countAll(stockList, slot.stockId) or 0

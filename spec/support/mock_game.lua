@@ -5,6 +5,8 @@ local mock = {}
 local CT = { WAREHOUSE = 78, STOCK_LIST = 9, PLAYER_OWNED = 3 }
 local CARGO = { [1] = "grain", [10] = "fuel", [11] = "crude_oil", [12] = "coal", [20] = "tools", [21] = "machines" }
 
+local CLASS = { grain = "BULK", coal = "BULK", fuel = "LIQUID", crude_oil = "LIQUID", tools = "GOODS", machines = "FLATBED" }
+
 local function resName(id) return "::/cargos/" .. CARGO[id] .. "/" .. CARGO[id] .. ".cargo" end
 
 function mock.reset()
@@ -35,7 +37,14 @@ function mock.reset()
 				getStockCountForCargoType = function(sl, sid, cargo) return world.store[sl][sid].n[cargo] or 0 end,
 			} },
 			util = {
-				stock = { getStockCargoTypes = function(sl, sid) return world.store[sl][sid].reports or world.store[sl][sid].holds end },
+				-- like the game: a slot that is set to a good, or that holds one, reports only that good
+				stock = { getStockCargoTypes = function(sl, sid)
+					local s = world.store[sl][sid]
+					if s.mixed then return s.holds end
+					if s.fixed then return { s.fixed } end
+					for cargo, n in pairs(s.n) do if n > 0 then return { cargo } end end
+					return s.holds
+				end },
 				getEntityName = function(e) return world.names[e] end,
 				getPlayer = function() return 7 end,
 				finance = { getPlayersBalance = function() return world.money end },
@@ -46,7 +55,14 @@ function mock.reset()
 				for id in pairs(CARGO) do if resName(id) == name then return id end end
 				return -1
 			end,
-			get = function(id) return { name = CARGO[id] and (CARGO[id]:gsub("^%l", string.upper)) or nil } end,
+			get = function(id)
+				return { name = CARGO[id] and (CARGO[id]:gsub("^%l", string.upper)) or nil, cargoClasses = { "UNIVERSAL", CLASS[CARGO[id]] } }
+			end,
+			getAll = function()
+				local all = {}
+				for id in pairs(CARGO) do all[id] = resName(id) end
+				return all
+			end,
 			getName = function(id) return resName(id) end,
 		} },
 		cmd = {
@@ -92,9 +108,15 @@ function mock.warehouse(entity, name, slots, owner)
 	for i, s in ipairs(slots) do
 		local holds = s.holds or { s.fixed }
 		stocks[i] = { cargoType = s.fixed and resName(s.fixed) or -1, mixedTypes = s.mixed == true,
-			capacity = s.capacity or 1000, type = s.type or 2 }
-		-- reports: what getStockCargoTypes answers, if not holds (the game answers only the fixed good)
-		store[i - 1] = { fixed = s.fixed, holds = holds, reports = s.reports, n = s.n or {} }
+			capacity = s.capacity or 1000, type = 2 }
+		-- the slot's own rule: `class` like the vanilla modules, else the goods in `holds`; `noRule`: unreadable
+		if not s.noRule then
+			local included = {}
+			if not s.class then for j, c in ipairs(holds) do included[j] = resName(c) end end
+			stocks[i].cargoTypes = { cargoClassesIncluded = { s.class }, cargoTypesIncluded = included,
+				cargoClassesExcluded = {}, cargoTypesExcluded = {} }
+		end
+		store[i - 1] = { fixed = s.fixed, holds = holds, mixed = s.mixed, n = s.n or {} }
 	end
 	world.components[entity] = {
 		[CT.WAREHOUSE] = { construction = entity + 1, stockList = entity },
