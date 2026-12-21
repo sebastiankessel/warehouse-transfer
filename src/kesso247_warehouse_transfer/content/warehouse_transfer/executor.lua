@@ -17,6 +17,7 @@
 --   deps.balance() -> money or nil
 --   deps.makeLogEntry(entity, entries) -> cmd or nil         (api.cmd.makeJournalLogEntryCmd, optional)
 --   deps.logEntries(entity, name) -> number of entries of a logbook entry (optional, 0 if none)
+--   deps.gameTime() -> game time in ms (optional, only logged)
 --
 -- Counters: the warehouse window's Statistics chart reads the warehouse's logbook entries
 -- "itemsUnloaded" (Incoming) and "itemsLoaded" (Outgoing), each kept as a running total plus one entry
@@ -26,7 +27,8 @@
 -- The chart shows how much a running total grew, so a total needs two entries before it shows
 -- anything: the game starts each one at 0 (seen in game: itemsLoaded=10 with 2 entries, per year 10).
 -- Revision 12 started new totals at the moved amount (64 with 1 entry, per year 0), so the chart
--- showed nothing. A total that has no entries yet now gets a 0 first.
+-- showed nothing. A total that has no entries yet now gets a 0 first, in its own command before the
+-- moves (startCounters).
 local log = require("kesso247_warehouse_transfer::/warehouse_transfer/log.lua")
 
 local executor = {}
@@ -60,6 +62,11 @@ function executor.gameDeps()
 		makeLogEntry = (api.cmd.makeJournalLogEntryCmd ~= nil) and function(entity, entries)
 			return api.cmd.makeJournalLogEntryCmd(entity, entries)
 		end or nil,
+		gameTime = function()
+			local world = api.engine.util.getWorld()
+			local t = api.engine.getComponent(world, api.type.ComponentType.GAME_TIME)
+			return t and t.gameTime
+		end,
 		logEntries = function(entity, name)
 			local ok, n = pcall(function()
 				local book = api.engine.getComponent(entity, api.type.ComponentType.LOG_BOOK)
@@ -266,36 +273,71 @@ end
 
 --- The logbook entries one move adds to: `prefix` is "itemsLoaded" or "itemsUnloaded". Each entry is
 -- { name, value, incremental }; incremental true adds the value to the running total.
--- `entriesOf(name)` gives how many entries a total has already; a total with none gets a 0 first.
-function executor.counterEntries(prefix, cargo, amount, entriesOf)
+function executor.counterEntries(prefix, cargo, amount)
+	return { { prefix, amount, true }, { prefix .. tostring(cargo), amount, true } }
+end
+
+--- The totals of one side that have no entries yet, as 0 entries: { {name, 0, false}, ... }.
+function executor.startEntries(prefix, cargos, entriesOf)
 	local out = {}
-	for _i, name in ipairs({ prefix, prefix .. tostring(cargo) }) do
-		if entriesOf and entriesOf(name) == 0 then out[#out + 1] = { name, 0, false } end
-		out[#out + 1] = { name, amount, true }
+	if entriesOf == nil then return out end
+	local names = { prefix }
+	for _i, cargo in ipairs(cargos) do names[#names + 1] = prefix .. tostring(cargo) end
+	for _i, name in ipairs(names) do
+		if entriesOf(name) == 0 then out[#out + 1] = { name, 0, false } end
 	end
 	return out
+end
+
+local function sides(src, dst)
+	return {
+		{ "source", src.entity, "itemsLoaded" },
+		{ "destination", dst.entity, "itemsUnloaded" },
+	}
+end
+
+local function gameTime(deps)
+	if deps.gameTime == nil then return "?" end
+	local ok, t = pcall(deps.gameTime)
+	return ok and tostring(t) or "?"
+end
+
+--- Starts the totals that don't exist yet at 0, in a command of its own before any good moves.
+-- Revision 13 sent the 0 and the amount in one command, and the game kept only the amount (one
+-- entry: entries at the same game time replace each other), so the chart still showed nothing. Now
+-- the 0 goes first, and the moves in between let the game time move on. `done()` when answered.
+local function startCounters(deps, src, dst, cargos, done)
+	if deps.makeLogEntry == nil then done() return end
+	local steps = {}
+	for _i, side in ipairs(sides(src, dst)) do
+		local entriesOf = deps.logEntries and function(name) return deps.logEntries(side[2], name) end or nil
+		local entries = executor.startEntries(side[3], cargos, entriesOf)
+		if #entries > 0 then
+			steps[#steps + 1] = function(nextStep)
+				send(deps, function() return deps.makeLogEntry(side[2], entries) end, function(ok, problem)
+					local names = {}
+					for _j, e in ipairs(entries) do names[#names + 1] = e[1] end
+					log.info(string.format("counter %s (entity %s): started at 0 at game time %s: %s%s", side[1], tostring(side[2]),
+						gameTime(deps), table.concat(names, " "), ok and "" or (" failed: " .. tostring(problem))))
+					nextStep(true)
+				end)
+			end
+		end
+	end
+	chain(steps, function() done() end)
 end
 
 --- Adds a moved good to the counters of both warehouses; `done()` when both answered.
 local function addCounters(deps, src, dst, result, done)
 	if deps.makeLogEntry == nil or (result.moved or 0) <= 0 then done() return end
-	local sides = {
-		{ "source", src.entity, "itemsLoaded" },
-		{ "destination", dst.entity, "itemsUnloaded" },
-	}
 	result.counters = {}
 	local steps = {}
-	for _i, side in ipairs(sides) do
+	for _i, side in ipairs(sides(src, dst)) do
 		steps[#steps + 1] = function(nextStep)
-			local entriesOf = deps.logEntries and function(name) return deps.logEntries(side[2], name) end or nil
-			local entries = executor.counterEntries(side[3], result.cargo, result.moved, entriesOf)
-			local started = {}
-			for _j, e in ipairs(entries) do if e[3] == false then started[#started + 1] = e[1] end end
+			local entries = executor.counterEntries(side[3], result.cargo, result.moved)
 			send(deps, function() return deps.makeLogEntry(side[2], entries) end, function(ok, problem)
-				log.info(string.format("counter %s (entity %s): %s +%d for cargo %s%s%s", side[1], tostring(side[2]),
-					side[3], result.moved, tostring(result.cargo),
-					#started > 0 and (", started at 0: " .. table.concat(started, " ")) or "",
-					ok and "" or (" failed: " .. tostring(problem))))
+				log.info(string.format("counter %s (entity %s): %s +%d for cargo %s at game time %s%s", side[1], tostring(side[2]),
+					side[3], result.moved, tostring(result.cargo), gameTime(deps), ok and "" or (" failed: " .. tostring(problem))))
 				result.counters[side[1]] = ok
 				nextStep(true)
 			end)
@@ -351,7 +393,10 @@ function executor.run(plan, src, dst, deps, onProgress, onDone)
 			if result.ok then addCounters(deps, src, dst, result, after) else after() end
 		end)
 	end
-	nextGood()
+	local cargos = {}
+	for _i, g in ipairs(todo) do cargos[#cargos + 1] = g.cargo end
+	if #todo == 0 then nextGood() return end
+	startCounters(deps, src, dst, cargos, nextGood)
 end
 
 return executor

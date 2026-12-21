@@ -284,14 +284,29 @@ describe("executor.run counters", function()
 	end)
 end)
 
-describe("executor.counterEntries", function()
-	it("starts a total that has no entries at 0, so the chart shows the first move", function()
+describe("executor counter start", function()
+	it("lists only the totals that have no entries yet", function()
 		local have = { itemsUnloaded = 3 }
-		local e = executor.counterEntries("itemsUnloaded", 1, 64, function(name) return have[name] or 0 end)
-		assert.same({ { "itemsUnloaded", 64, true }, { "itemsUnloaded1", 0, false }, { "itemsUnloaded1", 64, true } }, e)
+		local e = executor.startEntries("itemsUnloaded", { 1, 9 }, function(name) return have[name] or 0 end)
+		assert.same({ { "itemsUnloaded1", 0, false }, { "itemsUnloaded9", 0, false } }, e)
+		assert.same({}, executor.startEntries("itemsLoaded", { 1 }, nil))
 	end)
 
-	it("writes only the amounts when it can't tell", function()
-		assert.same({ { "itemsLoaded", 5, true }, { "itemsLoaded9", 5, true } }, executor.counterEntries("itemsLoaded", 9, 5))
+	it("sends the 0 start in its own command before any good moves, then adds the amount", function()
+		local src = S.warehouse(1, { S.slot(0, { fixed = GRAIN, counts = { [GRAIN] = 120 } }) })
+		local dst = S.warehouse(2, { S.slot(0, { fixed = GRAIN, capacity = 200, counts = { [GRAIN] = 30 } }) })
+		local store = { [1] = { [0] = { fixed = GRAIN, n = { [GRAIN] = 120 } } }, [2] = { [0] = { fixed = GRAIN, n = { [GRAIN] = 30 } } } }
+		local logs = {}
+		local deps, sent = fakeGame(store, { logs = logs })
+		function deps.makeLogEntry(entity, entries) return { kind = "log", entity = entity, entries = entries } end
+		function deps.logEntries(entity, name) return (entity == 2 and name == "itemsUnloaded") and 4 or 0 end
+		run(planner.plan(src, dst, { { cargo = GRAIN, amount = 70 } }), src, dst, deps)
+		assert.equal("log", sent[1].kind)
+		assert.equal("log", sent[2].kind)
+		assert.equal("set", sent[3].kind)
+		assert.same({ { "itemsLoaded", 0, false }, { "itemsLoaded1", 0, false } }, logs[1].entries)
+		assert.same({ { "itemsUnloaded1", 0, false } }, logs[2].entries)
+		assert.same({ { "itemsLoaded", 70, true }, { "itemsLoaded1", 70, true } }, logs[3].entries)
+		assert.same({ { "itemsUnloaded", 70, true }, { "itemsUnloaded1", 70, true } }, logs[4].entries)
 	end)
 end)
