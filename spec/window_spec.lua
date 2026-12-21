@@ -209,6 +209,26 @@ describe("window", function()
 		assert.truthy(mock.find(inst.tree, "ScrollArea"))
 	end)
 
+	it("ends both columns with the game's vertical spacer, so spare height goes below the lists", function()
+		local function check(inst, when)
+			local found = {}
+			for _, n in ipairs(mock.nodes(inst.tree)) do
+				local items = n.kind == "BoxLayout" and n.props.children or {}
+				local last = items[#items]
+				local meta = type(last) == "table" and last.props and last.props.meta
+				if meta and meta.class == "vertical-spacer" then found[#found + 1] = mock.texts(n) end
+			end
+			assert.equal(2, #found, when)
+			assert.truthy(found[1]:find("FROM", 1, true), when)
+			assert.truthy(found[2]:find("TO", 1, true), when)
+		end
+		local inst = openFromModButton()
+		click(inst, "Riverside Depot")
+		check(inst, "no destination yet")
+		click(inst, "Hillport Storage")
+		check(inst, "destination picked")
+	end)
+
 	it("lines up both review panels, and scrolls the review only when it is long", function()
 		mock.warehouse(500, "North Depot", {
 			{ fixed = OIL, class = "LIQUID", capacity = 500, n = { [OIL] = 400 } },

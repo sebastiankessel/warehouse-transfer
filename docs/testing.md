@@ -132,3 +132,13 @@ space above its buttons. Revision 21.
 - [ ] S3. Set Fuel to 0: slot 4 is offered for Crude oil as well.
 - [ ] S4. Review: Will move and Won't move are the same height, and the buttons sit right under the text.
       `stdout.txt` has a "view confirm: W x H of the screen" line to compare with the window.
+
+Revision 21 in game (2026-12-21): with no destination picked, the "To" column had empty space above the
+warehouse list and around Pick on map. Revision 22.
+
+## Revision 22 checks
+
+- [ ] T1. No destination picked: the warehouse list sits right under Search warehouses, and any spare
+      height is below the list. The same while picking on the map.
+- [ ] T2. Destination picked, with the slot list taller than the goods: From starts at the top, level
+      with To.
