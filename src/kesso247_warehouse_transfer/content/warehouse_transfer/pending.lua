@@ -18,11 +18,9 @@ function pending.gameTime()
 	return nil
 end
 
---- Runs `fn` once the game time is later than `after`. `quiet` writes no line about it.
-function pending.add(after, label, fn, quiet)
+--- Runs `fn` once the game time is later than `after`. `label` names it in the log if it fails.
+function pending.add(after, label, fn)
 	pending.items[#pending.items + 1] = { after = after, label = label, fn = fn }
-	if quiet then return end
-	log.info("counter held until the game runs: " .. tostring(label))
 end
 
 function pending.count() return #pending.items end

@@ -24,7 +24,6 @@ end
 local warehouseEow = optional("::/gui/entity_window/warehouse/warehouse_eow.script.tl")
 
 local log = require(MOD .. "::/warehouse_transfer/log.lua")
-local counters = require(MOD .. "::/warehouse_transfer/counters.lua")
 local pending = require(MOD .. "::/warehouse_transfer/pending.lua")
 local model = require(MOD .. "::/warehouse_transfer/model.lua")
 local planner = require(MOD .. "::/warehouse_transfer/planner.lua")
@@ -620,26 +619,10 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 					note:set(nil)
 					outcome:set(nil)
 					view:set("working")
-					log.info("transfer starts: " .. src2.name .. " -> " .. dst2.name .. ", " .. fresh.moving .. " good(s)")
-					for _i, g in ipairs(fresh.goods) do
-						for _j, cr in ipairs(g.credits) do
-							log.info(string.format("plan: cargo %s +%d into slot %d%s%s", tostring(g.cargo), cr.add, cr.stockId, cr.lock and " (lock)" or "",
-								cr.wipe and (" deleting " .. cr.wipe.amount .. " of cargo " .. tostring(cr.wipe.cargo)) or ""))
-						end
-						for _j, d in ipairs(g.debits) do
-							log.info(string.format("plan: cargo %s -%d from slot %d", tostring(g.cargo), d.take, d.stockId))
-						end
-					end
-					local movedCargos = {}
-					for _i, g in ipairs(fresh.goods) do movedCargos[#movedCargos + 1] = g.cargo end
-					counters.dump("before source", src2, movedCargos)
-					counters.dump("before destination", dst2, movedCargos)
 					executor.run(fresh, src2, dst2, nil, function(results)
 						confirmed:set({ plan = fresh, requests = c.requests, partial = results })
 						progress:set(#results)
 					end, function(summary)
-						counters.dump("after source", src2, movedCargos)
-						counters.dump("after destination", dst2, movedCargos)
 						outcome:set(summary)
 						view:set("result")
 					end)

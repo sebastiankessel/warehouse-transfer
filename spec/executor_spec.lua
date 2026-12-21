@@ -359,144 +359,42 @@ describe("executor holds a new total's first amount while the game is paused", f
 	end)
 end)
 
-describe("executor starts a new total with logValue", function()
-	local pending = require("kesso247_warehouse_transfer::/warehouse_transfer/pending.lua")
-
-	--- opts.logValue(entity, name, book): the fake game's logValue; nil when the game has none.
-	local function setup(opts)
+describe("executor log", function()
+	local function setup(refuse)
 		local src = S.warehouse(1, { S.slot(0, { fixed = GRAIN, counts = { [GRAIN] = 120 } }) })
 		local dst = S.warehouse(2, { S.slot(0, { fixed = GRAIN, capacity = 200, counts = { [GRAIN] = 30 } }) })
+		src.name, dst.name = "North", "South"
 		local store = { [1] = { [0] = { fixed = GRAIN, n = { [GRAIN] = 120 } } }, [2] = { [0] = { fixed = GRAIN, n = { [GRAIN] = 30 } } } }
-		local logs, clock = {}, opts.clock or { t = 1000 }
-		local deps = fakeGame(store, { logs = logs, refuse = opts.refuse })
-		local book = { {}, {} } -- entity -> name -> times
+		local deps = fakeGame(store, { logs = {}, refuse = refuse })
 		function deps.makeLogEntry(entity, entries) return { kind = "log", entity = entity, entries = entries } end
-		local send = deps.send
-		function deps.send(cmd, cb)
-			if cmd.kind == "log" and not (opts.refuse and opts.refuse("log")) then
-				for _i, e in ipairs(cmd.entries) do
-					book[cmd.entity][e[1]] = book[cmd.entity][e[1]] or {}
-					table.insert(book[cmd.entity][e[1]], clock.t)
-				end
-			end
-			send(cmd, cb)
-		end
-		function deps.logEntries(entity, name) return book[entity][name] and #book[entity][name] or 0 end
-		function deps.logTimes(entity, name) return book[entity][name] end
-		function deps.entriesText(entity, name) return book[entity][name] and table.concat(book[entity][name], " ") or "none" end
-		function deps.gameTime() return clock.t end
-		deps.hold = pending.add
-		if opts.logValue then
-			deps.startWithLogValue = function(entity, name) return opts.logValue(entity, name, book) end
-		end
-		deps.dumps = {}
-		function deps.dump(label) deps.dumps[#deps.dumps + 1] = label end
-		return src, dst, deps, logs, store
+		function deps.logEntries() return 0 end
+		LOG = {}
+		return run(planner.plan(src, dst, { { cargo = GRAIN, amount = 70 } }), src, dst, deps).results[1], store
 	end
 
-	before_each(function() pending.items = {}; LOG = {} end)
+	it("writes one line for a transfer that went well", function()
+		assert.is_true(setup().ok)
+		assert.equal(1, #LOG)
+		assert.truthy(LOG[1]:find("transfer North -> South: cargo 1 +70", 1, true), LOG[1])
+	end)
 
-	local function logged(text)
-		for _i, l in ipairs(LOG) do if l:find(text, 1, true) then return true end end
-		return false
-	end
-	local function transfer(src, dst, deps)
-		return run(planner.plan(src, dst, { { cargo = GRAIN, amount = 70 } }), src, dst, deps).results[1]
-	end
-
-	it("writes the amount at once when the 0 got an earlier time", function()
-		local src, dst, deps, logs = setup({ logValue = function(e, name, book) book[e][name] = { 499 } return true end })
-		local r = transfer(src, dst, deps)
+	it("writes why a counter failed, and keeps the move", function()
+		local r, store = setup(function(kind) return kind == "log" end)
 		assert.is_true(r.ok)
-		assert.falsy(r.held)
-		assert.equal(2, #logs) -- no 0 commands, only the amounts
-		assert.same({ { "itemsLoaded", 70, true }, { "itemsLoaded1", 70, true } }, logs[1].entries)
-		assert.same({ { "itemsUnloaded", 70, true }, { "itemsUnloaded1", 70, true } }, logs[2].entries)
-		assert.is_true(logged("counter destination (entity 2): logValue(itemsUnloaded, 0) at game time 1000: called, logbook now 499"))
-	end)
-
-	it("holds the amount when the 0 got the current time", function()
-		local src, dst, deps, logs = setup({ logValue = function(e, name, book) book[e][name] = { 1000 } return true end })
-		local r = transfer(src, dst, deps)
-		assert.is_true(r.ok)
-		assert.is_true(r.held)
-		assert.equal(0, #logs)
-		pending.flush(function() return 1200 end)
-		assert.equal(2, #logs)
-	end)
-
-	it("falls back to the command when logValue is missing, fails, raises or writes nothing", function()
-		local cases = {
-			{},
-			{ logValue = function() return false, "not here" end, text = "failed: not here, logbook now none" },
-			{ logValue = function() error("boom") end, text = "boom" },
-			{ logValue = function() return true end, text = "called, logbook now none" },
-		}
-		for _i, opts in ipairs(cases) do
-			pending.items = {}
-			LOG = {}
-			local src, dst, deps, logs = setup(opts)
-			local r = transfer(src, dst, deps)
-			assert.is_true(r.ok)
-			assert.is_true(r.held)
-			assert.equal(2, #logs)
-			assert.same({ { "itemsLoaded", 0, false }, { "itemsLoaded1", 0, false } }, logs[1].entries)
-			assert.same({ { "itemsUnloaded", 0, false }, { "itemsUnloaded1", 0, false } }, logs[2].entries)
-			if opts.text then assert.is_true(logged(opts.text)) end
-			pending.flush(function() return 1200 end)
-			assert.equal(4, #logs)
-		end
-	end)
-
-	it("sends the command only for the totals logValue did not start", function()
-		local src, dst, deps, logs = setup({ logValue = function(e, name, book)
-			if name == "itemsLoaded" or name == "itemsUnloaded" then book[e][name] = { 499 } end
-			return true
-		end })
-		assert.is_true(transfer(src, dst, deps).held)
-		assert.same({ { "itemsLoaded1", 0, false } }, logs[1].entries)
-		assert.same({ { "itemsUnloaded1", 0, false } }, logs[2].entries)
-	end)
-
-	it("keeps the move when every counter write fails", function()
-		local src, dst, deps, _logs, store = setup({
-			logValue = function() error("boom") end,
-			refuse = function(kind) return kind == "log" end,
-		})
-		local r = transfer(src, dst, deps)
-		assert.is_true(r.ok)
-		assert.equal(70, r.moved)
 		assert.equal(100, store[2][0].n[GRAIN])
+		local all = table.concat(LOG, "\n")
+		assert.truthy(all:find("counter destination (entity 2): could not start at 0: refused", 1, true), all)
+		assert.truthy(all:find("counter destination (entity 2): itemsUnloaded +70 for cargo 1 failed: refused", 1, true), all)
 	end)
 
-	it("starts the watch after the transfer, and a failing watch changes nothing", function()
-		local src, dst, deps = setup({})
-		local seen
-		deps.watch = function(s, d, cargos) seen = { s, d, cargos } error("boom") end
-		assert.is_true(transfer(src, dst, deps).ok)
-		assert.equal(src, seen[1])
-		assert.equal(dst, seen[2])
-		assert.same({ GRAIN }, seen[3])
-		assert.is_true(logged("watch failed: "))
-	end)
-
-	it("writes both logbooks again a little after the held amounts went out", function()
-		local clock = { t = 1000 }
-		local src, dst, deps = setup({ clock = clock })
-		transfer(src, dst, deps)
-		clock.t = 1200
-		pending.flush(deps.gameTime) -- the held amounts go out
-		pending.flush(deps.gameTime) -- same time: not yet
-		assert.same({}, deps.dumps)
-		clock.t = 1400
-		pending.flush(deps.gameTime)
-		assert.same({ "later source", "later destination" }, deps.dumps)
-		assert.equal(0, pending.count())
+	it("writes why a good was not moved", function()
+		assert.is_false(setup(function(kind) return kind == "set" end).ok)
+		assert.truthy(LOG[#LOG]:find("cargo 1 not moved (", 1, true), LOG[#LOG])
 	end)
 end)
 
 describe("executor reads a slot again when the first read is off", function()
-	it("logs a second read and the whole slot before it sets again", function()
+	it("logs the wrong read in one line and sets again", function()
 		LOG = {}
 		local src = S.warehouse(1, { S.slot(0, { fixed = GRAIN, counts = { [GRAIN] = 120 } }) })
 		local dst = S.warehouse(2, { S.slot(0, { fixed = GRAIN, capacity = 200, counts = { [GRAIN] = 67 } }) })
@@ -513,7 +411,7 @@ describe("executor reads a slot again when the first read is off", function()
 		assert.is_true(r.ok)
 		local found = false
 		for _i, l in ipairs(LOG) do
-			if l:find("credit cargo 1 slot 0: read again 131, whole slot 131", 1, true) then found = true end
+			if l:find("credit cargo 1 slot 0: shows 198 instead of 131 (try 1)", 1, true) then found = true end
 		end
 		assert.is_true(found)
 	end)

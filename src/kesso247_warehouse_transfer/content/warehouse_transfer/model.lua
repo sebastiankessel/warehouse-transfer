@@ -130,11 +130,6 @@ function model.readSlots(stockList)
 		for _j, cargo in ipairs(slot.holds) do
 			slot.counts[cargo] = model.countFor(stockList, slot.stockId, cargo) or 0
 		end
-		local names = {}
-		for _j, cargo in ipairs(slot.holds) do names[#names + 1] = tostring(cargo) end
-		log.once(string.format("stock list %s slot %d: type %s, fixed %s, mixed %s, capacity %s, takes [%s]%s",
-			tostring(stockList), slot.stockId, tostring(slot.type), tostring(slot.fixed), tostring(slot.mixed),
-			tostring(slot.capacity), table.concat(names, ","), slot.borrowed and " (borrowed from same type)" or ""))
 	end
 	return slots
 end

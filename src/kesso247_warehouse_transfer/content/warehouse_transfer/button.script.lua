@@ -38,22 +38,6 @@ local function diagnose()
 			end
 		end
 		log.info("warehouse extension points: " .. (#points > 0 and table.concat(points, ", ") or "none"))
-		-- every stock or cargo command the game offers (looking for one that counts as loaded in / out)
-		local function names(t, prefix)
-			local out = {}
-			if type(t) ~= "table" then return out end
-			for k in pairs(t) do
-				local key = tostring(k)
-				if key:find("[Ss]tock") or key:find("[Cc]argo") then out[#out + 1] = prefix .. key end
-			end
-			table.sort(out)
-			return out
-		end
-		if type(api) == "table" and type(api.cmd) == "table" then
-			local list = names(api.cmd, "api.cmd.")
-			for _i, n in ipairs(names(api.cmd.debug, "api.cmd.debug.")) do list[#list + 1] = n end
-			log.info("stock and cargo commands: " .. (#list > 0 and table.concat(list, ", ") or "none"))
-		end
 	end)
 	if not ok then log.info("diagnose failed: " .. tostring(err)) end
 end

@@ -19,12 +19,6 @@
 --   deps.logEntries(entity, name) -> number of entries of a logbook entry (optional, 0 if none)
 --   deps.gameTime() -> game time in ms (optional; a 0 start and its first amount need different times)
 --   deps.hold(after, label, fn) -> runs fn once the game time is later than `after` (pending.add)
---   deps.describeCommand(cmd) -> one line with every readable field of a command (optional)
---   deps.startWithLogValue(entity, name) -> true, or false and why not (optional)
---   deps.entriesText(entity, name) -> the entries of a logbook entry with their times (optional)
---   deps.logTimes(entity, name) -> the times of a logbook entry, or nil (optional)
---   deps.dump(label, model, cargos) -> writes a warehouse's logbook to the log (optional)
---   deps.watch(src, dst, cargos) -> logs later changes of both warehouses' counters (optional)
 --
 -- Counters: the warehouse window's Statistics chart reads the warehouse's logbook entries
 -- "itemsUnloaded" (Incoming) and "itemsLoaded" (Outgoing), each kept as a running total plus one entry
@@ -35,16 +29,11 @@
 -- anything: the game starts each one at 0 (seen in game: itemsLoaded=10 with 2 entries, per year 10).
 -- Revision 12 started new totals at the moved amount (64 with 1 entry, per year 0), so the chart
 -- showed nothing. A total that has no entries yet now gets a 0 first, in its own command before the
--- moves (startCounters).
--- Revision 15 held the amount until the game time moved on, and the chart still showed nothing
--- (game times 1754800 and 1755400). The first 0 of the game's own totals is dated 1 ms before a game
--- year starts, so the chart seems to need a total from an earlier year. A JournalLogEntry command takes
--- no time (revision 16: "no writable member 'time'"). Revision 17 tries the game's logValue for the
--- first 0 and reads the logbook back. A total that logValue did not start gets its 0 from the command,
--- and its amount is held until the game time moves on, as in revision 15.
+-- moves (startCounters), and its first amount waits until the game time moved on. Confirmed in game
+-- while running and while paused. The numbers are on the window's Warehouse tab: the Road Station tab
+-- has its own logbook, which only counts what vehicles load and unload.
 local log = require("kesso247_warehouse_transfer::/warehouse_transfer/log.lua")
 local pending = require("kesso247_warehouse_transfer::/warehouse_transfer/pending.lua")
-local counters = require("kesso247_warehouse_transfer::/warehouse_transfer/counters.lua")
 
 local executor = {}
 
@@ -79,14 +68,6 @@ function executor.gameDeps()
 		end or nil,
 		gameTime = pending.gameTime,
 		hold = pending.add,
-		describeCommand = counters.describeCommand,
-		startWithLogValue = counters.startWithLogValue,
-		entriesText = counters.entriesText,
-		logTimes = counters.timesOf,
-		dump = counters.dump,
-		watch = function(src, dst, cargos)
-			counters.watch(src, dst, cargos, model.countFor, pending.add, pending.gameTime)
-		end,
 		logEntries = function(entity, name)
 			local ok, n = pcall(function()
 				local book = api.engine.getComponent(entity, api.type.ComponentType.LOG_BOOK)
@@ -130,16 +111,12 @@ local function setAndCheck(deps, label, stockList, stockId, before, target, carg
 		tries = tries + 1
 		send(deps, function() return deps.makeSet(stockList, stockId, target, cargo) end, function(ok, problem)
 			local after = deps.count(stockList, stockId, cargo)
-			log.info(string.format("%s cargo %s slot %d: before %s, set %s, now %s (try %d%s)", label, tostring(cargo),
-				stockId, tostring(before), tostring(target), tostring(after), tries, ok and "" or (", " .. tostring(problem))))
 			if not ok then done(false, after, problem) return end
 			if after == target then done(true, after) return end
-			-- revision 11 on: the first read after a credit can show the old amount on top. Read again
-			-- without a command, and the whole slot too, to see if it is a late read or a real add.
-			local again = deps.count(stockList, stockId, cargo)
-			local all = deps.countAll and deps.countAll(stockList, stockId) or nil
-			log.info(string.format("%s cargo %s slot %d: read again %s, whole slot %s", label, tostring(cargo), stockId,
-				tostring(again), tostring(all)))
+			-- seen in game: the first read after a credit can show the old amount on top (67 + set 131
+			-- read 198), and the second set reads right
+			log.info(string.format("%s cargo %s slot %d: shows %s instead of %s (try %d)", label, tostring(cargo), stockId,
+				tostring(after), tostring(target), tries))
 			if tries <= RETRIES then attempt() return end
 			done(false, after, string.format("no_effect:%s:%s:%s", tostring(before), tostring(target), tostring(after)))
 		end)
@@ -322,58 +299,10 @@ local function sides(src, dst)
 	}
 end
 
-local function gameTime(deps)
-	if deps.gameTime == nil then return "?" end
-	local ok, t = pcall(deps.gameTime)
-	return ok and tostring(t) or "?"
-end
-
---- Makes a JournalLogEntry command and writes all its fields to the log.
-local function makeLog(deps, what, entity, entries)
-	local cmd = deps.makeLogEntry(entity, entries)
-	if deps.describeCommand then
-		local ok, text = pcall(deps.describeCommand, cmd)
-		log.info(string.format("counter command %s (entity %s): %s", what, tostring(entity), ok and tostring(text) or ("error " .. tostring(text))))
-	end
-	return cmd
-end
-
---- Tries the game's logValue for each 0 of `entries` and reads the logbook back. Returns the entries
--- that still have nothing (they need the command). Never raises.
-local function startWithLogValue(deps, side, entries)
-	if deps.startWithLogValue == nil or deps.logEntries == nil then return entries end
-	local left = {}
-	for _i, e in ipairs(entries) do
-		local okCall, done, why = pcall(deps.startWithLogValue, side[2], e[1])
-		if not okCall then done, why = false, done end
-		local okRead, n = pcall(deps.logEntries, side[2], e[1])
-		local there = okRead and type(n) == "number" and n > 0
-		local okText, text = pcall(function() return deps.entriesText and deps.entriesText(side[2], e[1]) end)
-		log.info(string.format("counter %s (entity %s): logValue(%s, 0) at game time %s: %s, logbook now %s", side[1],
-			tostring(side[2]), e[1], gameTime(deps), done and "called" or ("failed: " .. tostring(why)),
-			okText and tostring(text) or "unreadable"))
-		if not there then left[#left + 1] = e end
-	end
-	return left
-end
-
---- True when every total of `entries` has its newest entry before `now`: an amount written now then
--- gets an entry of its own.
-local function allBefore(deps, entity, entries, now)
-	if deps.logTimes == nil then return false end
-	for _i, e in ipairs(entries) do
-		local ok, times = pcall(deps.logTimes, entity, e[1])
-		local last = ok and type(times) == "table" and times[#times] or nil
-		if type(last) ~= "number" or last >= now then return false end
-	end
-	return true
-end
-
---- Starts the totals that don't exist yet at 0, before any good moves: with logValue first, and what
--- that did not start with a command of its own. Revision 13 sent the 0 and the amount in one command,
--- and the game kept only the amount (one entry: entries at the same game time replace each other).
--- started[side] = game time of the 0 when the amount has to wait for a later game time.
--- `done()` when answered.
+--- Starts the totals that don't exist yet at 0, in a command of its own before any good moves.
+-- Revision 13 sent the 0 and the amount in one command, and the game kept only the amount (one
+-- entry: entries at the same game time replace each other), so the chart still showed nothing. Now
+-- the 0 goes first, and the moves in between let the game time move on. `done()` when answered.
 local function startCounters(deps, src, dst, cargos, started, done)
 	if deps.makeLogEntry == nil then done() return end
 	local steps = {}
@@ -382,19 +311,15 @@ local function startCounters(deps, src, dst, cargos, started, done)
 		local entries = executor.startEntries(side[3], cargos, entriesOf)
 		if #entries > 0 then
 			steps[#steps + 1] = function(nextStep)
-				local function finish()
-					local okT, t = pcall(function() return deps.gameTime and deps.gameTime() end)
-					if okT and type(t) == "number" and not allBefore(deps, side[2], entries, t) then started[side[1]] = t end
+				send(deps, function() return deps.makeLogEntry(side[2], entries) end, function(ok, problem)
+					if not ok then
+						log.info(string.format("counter %s (entity %s): could not start at 0: %s", side[1], tostring(side[2]), tostring(problem)))
+					end
+					if ok and deps.gameTime then
+						local okT, t = pcall(deps.gameTime)
+						if okT and type(t) == "number" then started[side[1]] = t end
+					end
 					nextStep(true)
-				end
-				local left = startWithLogValue(deps, side, entries)
-				if #left == 0 then finish() return end
-				send(deps, function() return makeLog(deps, "start", side[2], left) end, function(ok, problem)
-					local names = {}
-					for _j, e in ipairs(left) do names[#names + 1] = e[1] end
-					log.info(string.format("counter %s (entity %s): started at 0 with the command at game time %s: %s%s", side[1],
-						tostring(side[2]), gameTime(deps), table.concat(names, " "), ok and "" or (" failed: " .. tostring(problem))))
-					if ok or #left < #entries then finish() else nextStep(true) end
 				end)
 			end
 		end
@@ -413,9 +338,8 @@ local function addCounters(deps, src, dst, result, started, done)
 			local label = string.format("%s (entity %s): %s +%d for cargo %s", side[1], tostring(side[2]),
 				side[3], result.moved, tostring(result.cargo))
 			local function write(callback)
-				send(deps, function() return makeLog(deps, "amount", side[2], entries) end, function(ok, problem)
-					log.info(string.format("counter %s at game time %s%s", label, gameTime(deps),
-						ok and "" or (" failed: " .. tostring(problem))))
+				send(deps, function() return deps.makeLogEntry(side[2], entries) end, function(ok, problem)
+					if not ok then log.info(string.format("counter %s failed: %s", label, tostring(problem))) end
 					callback(ok)
 				end)
 			end
@@ -426,8 +350,7 @@ local function addCounters(deps, src, dst, result, started, done)
 			if t ~= nil and deps.hold ~= nil and okNow and type(now) == "number" and now <= t then
 				result.counters[side[1]] = "held"
 				result.held = true
-				if result.onHeld then result.onHeld() end
-				deps.hold(t, label, function() write(function() if result.onHeldWritten then result.onHeldWritten() end end) end)
+				deps.hold(t, label, function() write(function() end) end)
 				nextStep(true)
 				return
 			end
@@ -459,62 +382,33 @@ function executor.run(plan, src, dst, deps, onProgress, onDone)
 	end
 
 	local started = {} -- side -> game time of its 0 start (startCounters)
-	local cargos = {}
-	for _i, g in ipairs(todo) do cargos[#cargos + 1] = g.cargo end
-
-	-- once the run is done and every counter write went out (held ones too), write both logbooks
-	-- again a little later (once the game time moved on), to see what the game kept
-	local outstanding, finished, wrote, dumped = 0, false, false, false
-	local function dumpLater()
-		if dumped or not finished or outstanding > 0 or not wrote then return end
-		if deps.dump == nil or deps.hold == nil then return end
-		dumped = true
-		local okT, t = pcall(function() return deps.gameTime and deps.gameTime() end)
-		deps.hold(okT and t or nil, "logbook dump after the held counters", function()
-			deps.dump("later source", src, cargos)
-			deps.dump("later destination", dst, cargos)
-		end)
-	end
-	local function onHeld() outstanding = outstanding + 1 end
-	local function onHeldWritten() outstanding = outstanding - 1; dumpLater() end
-
 	local i = 0
 	local function nextGood()
 		i = i + 1
 		local g = todo[i]
 		if g == nil then
 			summary.moneyAfter = deps.balance()
-			log.info("transfer done: " .. #results .. " good(s)")
-			finished = true
-			onDone(summary)
-			dumpLater()
-			if wrote and deps.watch then
-				local okW, err = pcall(deps.watch, src, dst, cargos)
-				if not okW then log.info("watch failed: " .. tostring(err)) end
+			local parts = {}
+			for _j, r in ipairs(results) do
+				parts[#parts + 1] = string.format("cargo %s %s", tostring(r.cargo),
+					r.ok and ("+" .. tostring(r.moved)) or ("not moved (" .. tostring(r.problem) .. ")"))
 			end
+			log.info(string.format("transfer %s -> %s: %s", tostring(src.name or src.entity), tostring(dst.name or dst.entity),
+				#parts > 0 and table.concat(parts, ", ") or "nothing to move"))
+			onDone(summary)
 			return
 		end
 		moveGood(g, src, dst, deps, function(result)
-			result.onHeld, result.onHeldWritten = onHeld, onHeldWritten
 			results[#results + 1] = result
-			-- read the changed slots once more: in revision 11 the first read after a set showed the
-			-- old amount added on top (30 + set 77 read 107), and the second set read right
-			for _j, c in ipairs(g.credits) do
-				log.info(string.format("check cargo %s destination slot %d now %s", tostring(g.cargo), c.stockId,
-					tostring(deps.count(dst.stockList, c.stockId, g.cargo))))
-			end
-			for _j, d in ipairs(g.debits) do
-				log.info(string.format("check cargo %s source slot %d now %s", tostring(g.cargo), d.stockId,
-					tostring(deps.count(src.stockList, d.stockId, g.cargo))))
-			end
 			local function after()
 				if onProgress then pcall(onProgress, results) end
 				nextGood()
 			end
-			if result.ok and deps.makeLogEntry ~= nil then wrote = true end
 			if result.ok then addCounters(deps, src, dst, result, started, after) else after() end
 		end)
 	end
+	local cargos = {}
+	for _i, g in ipairs(todo) do cargos[#cargos + 1] = g.cargo end
 	if #todo == 0 then nextGood() return end
 	startCounters(deps, src, dst, cargos, started, nextGood)
 end
