@@ -18,9 +18,10 @@ function pending.gameTime()
 	return nil
 end
 
---- Runs `fn` once the game time is later than `after`. `now` is the game time function (specs).
-function pending.add(after, label, fn)
+--- Runs `fn` once the game time is later than `after`. `quiet` writes no line about it.
+function pending.add(after, label, fn, quiet)
 	pending.items[#pending.items + 1] = { after = after, label = label, fn = fn }
+	if quiet then return end
 	log.info("counter held until the game runs: " .. tostring(label))
 end
 

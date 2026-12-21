@@ -244,6 +244,63 @@ function counters.entriesText(entity, name)
 	return counters.timeline(entry)
 end
 
+--- How long (game time, ms) a transfer's counters are watched, and how often they are read.
+counters.WATCH_FOR = 120000
+counters.WATCH_EVERY = 1000
+
+--- Revision 18: Seb saw Outgoing go up and then back a few seconds later, after the last dump. Reads
+-- the counters and the stock of both warehouses about once a second of game time, and writes a line
+-- each time something changed. Only reads. `add` is pending.add, `now` the game time function.
+-- `count(stockList, stockId, cargo)` gives the units in a slot. A new transfer ends an older watch.
+local watchId = 0
+function counters.watch(src, dst, cargos, count, add, now)
+	watchId = watchId + 1
+	local id = watchId
+	local started = now()
+	if type(started) ~= "number" then return end
+	local sides = { { "source", src }, { "destination", dst } }
+	local last = {}
+	local function look(t)
+		for _i, side in ipairs(sides) do
+			local m = side[2]
+			local parts = {}
+			for _j, name in ipairs(counters.NAMES) do
+				parts[#parts + 1] = name .. " " .. counters.entriesText(m.entity, name)
+				for _k, cargo in ipairs(cargos) do
+					parts[#parts + 1] = name .. tostring(cargo) .. " " .. counters.entriesText(m.entity, name .. tostring(cargo))
+				end
+			end
+			for _k, cargo in ipairs(cargos) do
+				local ok, sum = pcall(function()
+					local n = 0
+					for _s, slot in ipairs(m.slots) do n = n + (count(m.stockList, slot.stockId, cargo) or 0) end
+					return n
+				end)
+				parts[#parts + 1] = "stock of cargo " .. tostring(cargo) .. " " .. (ok and tostring(sum) or "unreadable")
+			end
+			local text = table.concat(parts, ", ")
+			if text ~= last[side[1]] then
+				log.info(string.format("watch %s (entity %s) at game time %s, %s ms after the transfer: %s", side[1],
+					tostring(m.entity), tostring(t), tostring(t - started), text))
+				counters.dumpChart("watch " .. side[1], m.entity)
+				last[side[1]] = text
+			end
+		end
+	end
+	local function step()
+		if id ~= watchId then return end
+		local t = now()
+		if type(t) ~= "number" or t < started then return end -- an earlier save was loaded
+		look(t)
+		if t - started >= counters.WATCH_FOR then
+			log.info("watch ends at game time " .. tostring(t))
+			return
+		end
+		add(t + counters.WATCH_EVERY - 1, "watch", step, true)
+	end
+	step()
+end
+
 --- Writes everything above for a warehouse model (model.warehouse) and the goods in `cargos`.
 -- Never raises: a failure is written to the log instead.
 function counters.dump(label, m, cargos)

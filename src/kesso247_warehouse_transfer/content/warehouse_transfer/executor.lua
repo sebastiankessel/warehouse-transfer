@@ -24,6 +24,7 @@
 --   deps.entriesText(entity, name) -> the entries of a logbook entry with their times (optional)
 --   deps.logTimes(entity, name) -> the times of a logbook entry, or nil (optional)
 --   deps.dump(label, model, cargos) -> writes a warehouse's logbook to the log (optional)
+--   deps.watch(src, dst, cargos) -> logs later changes of both warehouses' counters (optional)
 --
 -- Counters: the warehouse window's Statistics chart reads the warehouse's logbook entries
 -- "itemsUnloaded" (Incoming) and "itemsLoaded" (Outgoing), each kept as a running total plus one entry
@@ -83,6 +84,9 @@ function executor.gameDeps()
 		entriesText = counters.entriesText,
 		logTimes = counters.timesOf,
 		dump = counters.dump,
+		watch = function(src, dst, cargos)
+			counters.watch(src, dst, cargos, model.countFor, pending.add, pending.gameTime)
+		end,
 		logEntries = function(entity, name)
 			local ok, n = pcall(function()
 				local book = api.engine.getComponent(entity, api.type.ComponentType.LOG_BOOK)
@@ -484,6 +488,10 @@ function executor.run(plan, src, dst, deps, onProgress, onDone)
 			finished = true
 			onDone(summary)
 			dumpLater()
+			if wrote and deps.watch then
+				local okW, err = pcall(deps.watch, src, dst, cargos)
+				if not okW then log.info("watch failed: " .. tostring(err)) end
+			end
 			return
 		end
 		moveGood(g, src, dst, deps, function(result)

@@ -104,6 +104,54 @@ describe("counters", function()
 		assert.truthy(counters.describeCommand(ud):find("time=error", 1, true))
 	end)
 
+	it("watches both warehouses after a transfer and writes a line only when something changed", function()
+		local t, held = 1000, {}
+		local units = 67
+		local function add(after, _label, fn, quiet) assert.is_true(quiet); held[#held + 1] = { after = after, fn = fn } end
+		local function tick(to)
+			t = to
+			local due = held
+			held = {}
+			for _i, h in ipairs(due) do if t > h.after then h.fn() else held[#held + 1] = h end end
+		end
+		mock.world.components[100][55] = { name2log = { itemsLoaded = { times = { 900 }, values = { 77 } } } }
+		local src = { entity = 100, stockList = 100, slots = { { stockId = 0 } } }
+		local dst = { entity = 200, stockList = 200, slots = { { stockId = 0 } } }
+		local out = captured(function()
+			counters.watch(src, dst, { 1 }, function() return units end, add, function() return t end)
+			tick(1500) -- too early
+			tick(2000) -- nothing changed
+		end)
+		assert.truthy(out:find("watch source (entity 100) at game time 1000, 0 ms after the transfer", 1, true), out)
+		assert.truthy(out:find("itemsLoaded [900:77]", 1, true), out)
+		assert.truthy(out:find("stock of cargo 1 67", 1, true), out)
+		assert.falsy(out:find("at game time 2000", 1, true), out)
+		mock.world.components[100][55].name2log.itemsLoaded = { times = { 800 }, values = { 10 } }
+		out = captured(function() tick(3000) end)
+		assert.truthy(out:find("watch source (entity 100) at game time 3000, 2000 ms after the transfer", 1, true), out)
+		assert.truthy(out:find("itemsLoaded [800:10]", 1, true), out)
+		assert.falsy(out:find("watch destination", 1, true), out)
+		out = captured(function() tick(1000 + counters.WATCH_FOR) end)
+		assert.truthy(out:find("watch ends", 1, true), out)
+		assert.equal(0, #held)
+		assert.equal(0, #mock.world.sent)
+	end)
+
+	it("ends an older watch when a new transfer starts one", function()
+		local t, held = 1000, {}
+		local function add(after, _label, fn) held[#held + 1] = { after = after, fn = fn } end
+		local m = { entity = 100, stockList = 100, slots = {} }
+		captured(function()
+			counters.watch(m, m, {}, function() return 0 end, add, function() return t end)
+			counters.watch(m, m, {}, function() return 0 end, add, function() return t end)
+			t = 3000
+			local due = held
+			held = {}
+			for _i, h in ipairs(due) do h.fn() end
+		end)
+		assert.equal(1, #held)
+	end)
+
 	it("reads the times of one log", function()
 		mock.world.components[100][55] = { name2log = { itemsLoaded = { times = { 3, 4 }, values = { 0, 9 } } } }
 		assert.same({ 3, 4 }, counters.timesOf(100, "itemsLoaded"))

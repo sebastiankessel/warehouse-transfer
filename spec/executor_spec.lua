@@ -469,6 +469,17 @@ describe("executor starts a new total with logValue", function()
 		assert.equal(100, store[2][0].n[GRAIN])
 	end)
 
+	it("starts the watch after the transfer, and a failing watch changes nothing", function()
+		local src, dst, deps = setup({})
+		local seen
+		deps.watch = function(s, d, cargos) seen = { s, d, cargos } error("boom") end
+		assert.is_true(transfer(src, dst, deps).ok)
+		assert.equal(src, seen[1])
+		assert.equal(dst, seen[2])
+		assert.same({ GRAIN }, seen[3])
+		assert.is_true(logged("watch failed: "))
+	end)
+
 	it("writes both logbooks again a little after the held amounts went out", function()
 		local clock = { t = 1000 }
 		local src, dst, deps = setup({ clock = clock })
