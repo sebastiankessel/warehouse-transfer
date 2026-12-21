@@ -130,6 +130,22 @@ function react.useState(initial)
 	local cell = current.states[i]
 	return { old = function() return cell.value end, set = function(_, v) cell.value = v end }
 end
+function react.useSelfRef()
+	current.index = current.index + 1
+	local inst = current
+	return { get = function() return inst.selfNode end }
+end
+function react.useRef(initial)
+	current.index = current.index + 1
+	local i = current.index
+	if current.states[i] == nil then current.states[i] = { value = initial } end
+	local cell = current.states[i]
+	return { get = function() return cell.value end, set = function(_, v) cell.value = v end }
+end
+function react.onStep(fn)
+	current.index = current.index + 1
+	current.step = fn
+end
 function react.onEvent(name, fn)
 	current.index = current.index + 1
 	current.events[name] = fn

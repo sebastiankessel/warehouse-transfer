@@ -66,7 +66,7 @@ describe("window", function()
 		assert.truthy(t:find("GOODS TO MOVE", 1, true))
 		assert.truthy(t:find("1,200 in stock", 1, true))
 		assert.truthy(t:find("40 Coal sit in a shared slot", 1, true))
-		click(inst, "Select everything")
+		click(inst, "All goods")
 		t = mock.texts(inst.tree)
 		assert.truthy(t:find("Pick a destination to check.", 1, true))
 		t = mock.texts(click(inst, "Hillport Storage"))
@@ -92,7 +92,7 @@ describe("window", function()
 	it("tells clearly when the game refuses the stock command, and changes nothing", function()
 		local inst = openFromModButton()
 		click(inst, "Riverside Depot")
-		click(inst, "Select everything")
+		click(inst, "All goods")
 		click(inst, "Hillport Storage")
 		click(inst, "Review transfer")
 		mock.world.refuse = function(cmd) return cmd.kind == "set" end
@@ -107,7 +107,7 @@ describe("window", function()
 		api.cmd.debug = nil
 		local inst = openFromModButton()
 		click(inst, "Riverside Depot")
-		click(inst, "Select everything")
+		click(inst, "All goods")
 		local t = mock.texts(click(inst, "Hillport Storage"))
 		assert.truthy(t:find("api.cmd.debug is missing", 1, true), t)
 		local b = mock.button(inst.tree, "Review transfer")
@@ -126,6 +126,42 @@ describe("window", function()
 		assert.falsy(t:find("That isn't a warehouse", 1, true)) -- not picking any more
 	end)
 
+	it("fills in the whole stock of every good by default", function()
+		local inst = openFromModButton()
+		click(inst, "Riverside Depot")
+		local field = mock.find(inst.tree, "TextInputField")
+		assert.equal("1000", field.props.value) -- Fuel comes first by name
+		local t = mock.texts(click(inst, "Hillport Storage"))
+		assert.truthy(t:find("Only 500 of 1,200 fit", 1, true), t)
+		assert.truthy(mock.button(inst.tree, "Review transfer").props.meta.enabled)
+		t = mock.texts(click(inst, "Clear"))
+		assert.truthy(t:find("Not moving.", 1, true), t)
+		assert.is_false(mock.button(inst.tree, "Review transfer").props.meta.enabled)
+	end)
+
+	it("uses the game's button classes, primary for the main action", function()
+		local inst = openFromModButton()
+		click(inst, "Riverside Depot")
+		click(inst, "Hillport Storage")
+		assert.equal("primary", mock.button(inst.tree, "Review transfer").props.meta.class)
+		assert.equal("secondary", mock.button(inst.tree, "Cancel").props.meta.class)
+	end)
+
+	it("measures itself and opens again, centred", function()
+		local inst = openFromModButton()
+		local node = { getPosition = function(_, gx, gy)
+			return { x = gx == 0 and 0.0 or 0.6, y = gy == 0 and 0.0 or 0.5 }
+		end }
+		for _i = 1, 3 do
+			inst.selfNode = node
+			inst.step()
+		end
+		assert.truthy(mock.windows.opened, "the window should be open again")
+		local found = false
+		for _, l in ipairs(LOG) do if l:find("window measured 0.600 x 0.500, centred at 0.200, 0.250", 1, true) then found = true end end
+		assert.truthy(found, table.concat(LOG, "\n"))
+	end)
+
 	it("shows the card in a warehouse window, but not in another company's", function()
 		local card = mock.instance(W.Card({ entityId = 100, ownershipState = "Player" }))
 		local tree = card.render()
@@ -135,7 +171,7 @@ describe("window", function()
 		click(card, "Transfer Stock to Another Warehouse")
 		local win = mock.windows.opened()
 		local content = mock.instance(win.props.content.props.children[1])
-		assert.truthy(mock.texts(content.render()):find("From Riverside Depot", 1, true))
+		assert.truthy(mock.texts(content.render()):find("Riverside Depot", 1, true))
 		local foreign = mock.instance(W.Card({ entityId = 300, ownershipState = "Foreign" }))
 		assert.equal("", mock.texts(foreign.render()))
 	end)

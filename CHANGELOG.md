@@ -2,6 +2,14 @@
 
 ## v0.1.0 (not uploaded)
 
+Revision 4:
+- The window opens centred (it measures itself once, then opens again in the middle).
+- Every good starts with its whole stock filled in. Clear sets all to 0, All goods fills them again.
+- All actions are game buttons; Review transfer, Transfer and Done use the primary style.
+- New look: each good in its own panel, fixed sizes, All and None next to the amount.
+- A set that the slot doesn't show yet is sent again (twice at most, same target). Every set logs
+  before, target and after. The error names the numbers.
+
 Revision 3:
 - Fix: the game stopped at start-up with "Error while using ...window.script@ModButton".
   The top button now has its own small script that loads the window only on the first click, and

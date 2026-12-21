@@ -1,6 +1,6 @@
 # Testing Warehouse Transfer in the game
 
-Build 0.1.0, revision 3. Nobody has run this build in the game yet. It was written and tested
+Build 0.1.0, revision 4. Nobody has run this build in the game yet. It was written and tested
 offline only (47 specs with stand-ins for the engine and the GUI). Use a throwaway save.
 
 ## Setup
@@ -81,3 +81,8 @@ consoles. Tell me, and I'll change the description.
   'kesso247_warehouse_transfer::/warehouse_transfer/window.script@ModButton'", with an empty error
   message. Likely cause: loading the game's content card module while the UI starts. Revision 3 loads
   it later and gives the top button its own script.
+- 2026-12-21, revision 3: the window opened and a transfer ran. Vegetables (22) moved at no cost. Grain
+  (22) into Bideford Mega Warehouse, which already held grain, failed: "accepted the stock command, but
+  the amount did not change". Also: window at the top left, amounts not filled in, buttons look like
+  links, layout looked poor. All addressed in revision 4; the grain cause is not known yet (the new
+  log lines show the numbers).

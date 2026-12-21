@@ -67,6 +67,28 @@ local function send(deps, make, done)
 	end
 end
 
+local RETRIES = 2
+
+--- Sets one slot to `target` and reads it back. The set is idempotent (it sets, it doesn't add), so a
+-- slot that doesn't show the target yet gets the same set again, up to RETRIES times: a command whose
+-- effect shows a little later then counts as done. `done(ok, after, problem)`.
+local function setAndCheck(deps, label, stockList, stockId, before, target, cargo, done)
+	local tries = 0
+	local function attempt()
+		tries = tries + 1
+		send(deps, function() return deps.makeSet(stockList, stockId, target, cargo) end, function(ok, problem)
+			local after = deps.count(stockList, stockId, cargo)
+			log.info(string.format("%s cargo %s slot %d: before %s, set %s, now %s (try %d%s)", label, tostring(cargo),
+				stockId, tostring(before), tostring(target), tostring(after), tries, ok and "" or (", " .. tostring(problem))))
+			if not ok then done(false, after, problem) return end
+			if after == target then done(true, after) return end
+			if tries <= RETRIES then attempt() return end
+			done(false, after, string.format("no_effect:%s:%s:%s", tostring(before), tostring(target), tostring(after)))
+		end)
+	end
+	attempt()
+end
+
 --- Runs `steps` (functions taking next(ok, problem)) in order; `finish(ok, problem)` at the end or at
 -- the first failure.
 local function chain(steps, finish)
@@ -117,13 +139,11 @@ local function moveGood(g, src, dst, deps, done)
 			if capacity and now + add > capacity then add = capacity - now end
 			if add <= 0 then nextStep(false, "space_changed") return end
 			local target = now + add
-			send(deps, function() return deps.makeSet(dst.stockList, c.stockId, target, cargo) end, function(ok, problem)
-				if not ok then nextStep(false, problem) return end
-				local after = deps.count(dst.stockList, c.stockId, cargo)
-				if after ~= now then
+			setAndCheck(deps, "credit", dst.stockList, c.stockId, now, target, cargo, function(ok, after, problem)
+				if after ~= nil and after ~= now then
 					changed[#changed + 1] = { side = "destination", stockList = dst.stockList, stockId = c.stockId, before = now }
 				end
-				if after ~= target then nextStep(false, "no_effect") return end
+				if not ok then nextStep(false, problem) return end
 				credited = credited + add
 				nextStep(true)
 			end)
@@ -140,13 +160,11 @@ local function moveGood(g, src, dst, deps, done)
 			local take = math.min(now, left)
 			if take <= 0 then nextStep(true) return end
 			local target = now - take
-			send(deps, function() return deps.makeSet(src.stockList, d.stockId, target, cargo) end, function(ok, problem)
-				if not ok then nextStep(false, problem) return end
-				local after = deps.count(src.stockList, d.stockId, cargo)
-				if after ~= now then
+			setAndCheck(deps, "debit", src.stockList, d.stockId, now, target, cargo, function(ok, after, problem)
+				if after ~= nil and after ~= now then
 					changed[#changed + 1] = { side = "source", stockList = src.stockList, stockId = d.stockId, before = now }
 				end
-				if after ~= target then nextStep(false, "no_effect") return end
+				if not ok then nextStep(false, problem) return end
 				result.moved = result.moved + take
 				nextStep(true)
 			end)
@@ -170,9 +188,8 @@ local function moveGood(g, src, dst, deps, done)
 		for i = #changed, 1, -1 do
 			local c = changed[i]
 			undo[#undo + 1] = function(nextStep)
-				send(deps, function() return deps.makeSet(c.stockList, c.stockId, c.before, cargo) end, function(okUndo)
-					local after = deps.count(c.stockList, c.stockId, cargo)
-					if not okUndo or after ~= c.before then
+				setAndCheck(deps, "undo", c.stockList, c.stockId, nil, c.before, cargo, function(okUndo, after)
+					if not okUndo then
 						result.undoFailed[#result.undoFailed + 1] = { side = c.side, stockId = c.stockId, expected = c.before }
 						log.info("undo failed: " .. c.side .. " slot " .. c.stockId .. " should hold " .. c.before .. ", holds " .. tostring(after))
 					end

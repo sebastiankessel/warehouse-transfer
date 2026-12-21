@@ -109,8 +109,26 @@ describe("executor.run", function()
 		local plan = planner.plan(src, dst, { { cargo = GRAIN, amount = 70 } })
 		local deps = fakeGame(store, { noEffect = function(kind) return kind == "set" end })
 		local r = run(plan, src, dst, deps).results[1]
-		assert.equal("no_effect", r.problem)
+		assert.equal("no_effect:30:100:30", r.problem)
 		assert.equal(120, store[1][0].n[GRAIN])
+	end)
+
+	it("counts a set whose amount shows on the next try as done", function()
+		local plan = planner.plan(src, dst, { { cargo = GRAIN, amount = 70 } })
+		local deps, sent = fakeGame(store, { noEffect = function(kind, n) return kind == "set" and n == 1 end })
+		local r = run(plan, src, dst, deps).results[1]
+		assert.is_true(r.ok)
+		assert.equal(100, store[2][0].n[GRAIN])
+		assert.equal(50, store[1][0].n[GRAIN])
+		assert.equal(100, sent[2].amount) -- the same target again, not a second +70
+	end)
+
+	it("adds to a slot that already holds the good", function()
+		local plan = planner.plan(src, dst, { { cargo = GRAIN, amount = 22 } })
+		local deps = fakeGame(store)
+		local r = run(plan, src, dst, deps).results[1]
+		assert.is_true(r.ok)
+		assert.equal(52, store[2][0].n[GRAIN])
 	end)
 
 	it("undoes the credit when the debit is refused", function()
