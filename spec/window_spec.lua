@@ -171,25 +171,58 @@ describe("window", function()
 		end
 	end)
 
-	it("keeps the chosen destination on top, also when the search does not match it", function()
+	it("shows only the chosen destination, and Change Warehouse goes back to the list", function()
 		mock.warehouse(400, "Aberdeen Yard", { { fixed = GRAIN, capacity = 500 } })
 		local inst = openFromModButton()
 		click(inst, "Riverside Depot")
-		local function order()
-			local a = mock.texts(inst.tree)
-			return a:find("Hillport Storage\n", 1, true), a:find("Aberdeen Yard\n", 1, true)
+		assert.falsy(mock.button(inst.tree, "Change Warehouse"))
+		local function search()
+			for _, n in ipairs(mock.nodes(inst.tree)) do
+				if n.kind == "TextInputField" and n.props.placeholderText == "Search warehouses" then return n end
+			end
 		end
-		local h, a = order()
-		assert.truthy(a < h)
+		local function check(when)
+			local t = mock.texts(inst.tree)
+			assert.truthy(t:find("Hillport Storage\n1 of 2 slots free", 1, true), when .. t)
+			assert.falsy(t:find("Aberdeen Yard", 1, true), when)
+			assert.falsy(mock.button(inst.tree, "Pick on map"), when)
+			assert.is_nil(search(), when)
+		end
 		click(inst, "Hillport Storage")
-		h, a = order()
-		assert.truthy(h < a)
-		for _, n in ipairs(mock.nodes(inst.tree)) do
-			if n.kind == "TextInputField" and n.props.placeholderText == "Search warehouses" then n.props.onTyping("aber") break end
-		end
+		check("from the list")
+		click(inst, "Change Warehouse")
+		assert.truthy(search())
+		assert.truthy(mock.button(inst.tree, "Aberdeen Yard"))
+		assert.truthy(mock.button(inst.tree, "Hillport Storage"))
+		assert.is_false(mock.button(inst.tree, "Review transfer").props.meta.enabled)
+		click(inst, "Pick on map")
+		inst.events.selectEntity("selectEntity", { entity = 201 })
 		inst.render()
-		h, a = order()
-		assert.truthy(h and a and h < a)
+		check("from the map")
+	end)
+
+	it("keeps the goods rows at their natural height, with the controls in the middle", function()
+		local inst = openFromModButton()
+		click(inst, "Riverside Depot")
+		click(inst, "Hillport Storage")
+		local blocks = 0
+		for _, n in ipairs(mock.nodes(inst.tree)) do
+			local s = n.kind == "Component" and n.props.meta and n.props.meta.styleSheet
+			if s then
+				blocks = blocks + 1
+				assert.truthy(s.gravity[2] >= 0, "a block fills the spare height")
+			end
+		end
+		assert.truthy(blocks > 5)
+		local found = { All = 0, None = 0 }
+		for _, n in ipairs(mock.nodes(inst.tree)) do
+			local label = n.kind == "Button" and n.props.content and n.props.content.props.text
+			if found[label] then
+				found[label] = found[label] + 1
+				assert.equal(0.5, n.props.meta.styleSheet.gravity[2], label)
+			end
+		end
+		assert.truthy(found.All > 0 and found.None == found.All)
 	end)
 
 	it("shows the slots of the chosen destination, and scrolls only when a list is long", function()
@@ -218,7 +251,7 @@ describe("window", function()
 		local alone = listHeight()
 		assert.truthy(alone > 440, alone)
 		click(inst, "Hillport Storage")
-		assert.equal(alone - 42 - 2 * 40, listHeight()) -- its two slots and their heading, nothing more
+		assert.is_nil(mock.find(inst.tree, "ScrollArea")) -- the list is gone, the two slots fit
 	end)
 
 	it("ends both columns with the game's vertical spacer, so spare height goes below the lists", function()

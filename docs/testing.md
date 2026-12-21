@@ -151,3 +151,14 @@ empty space under it (a fixed limit of 186 px). Seb: "Can we make it as tall as 
 - [ ] U1. No destination chosen: the list shows all warehouses, or scrolls down to just above the buttons.
 - [ ] U2. South Depot chosen: it is first, all its six slots show, and the list has the rest of the column.
 - [ ] U3. The tallest window (all goods, a destination chosen) stays on the screen with its buttons.
+
+Revision 24 in game (2026-12-21): Seb asked for no warehouse list once a destination is chosen, only that
+warehouse, its slots and a "Change Warehouse" button. The goods rows were stretched. Revision 25.
+U2 and R2 (the chosen warehouse first in the list) no longer apply.
+
+## Revision 25 checks
+
+- [ ] V1. Choosing a destination from the list or on the map shows only that warehouse and its slots.
+- [ ] V2. Change Warehouse goes back to the list, with search and Pick on map. The amounts stay.
+- [ ] V3. In each goods row the amount box lines up with All and None, and the status line sits right
+      under them, before and after choosing a destination.

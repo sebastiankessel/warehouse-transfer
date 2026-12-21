@@ -94,6 +94,7 @@
         "Slot {slot}: change from {good} (empty) to {cargo}.": "Slot {slot}: change from {good} (empty) to {cargo}.",
         "The game is paused. The warehouse statistics count these goods once the game runs again.": "The game is paused. The warehouse statistics count these goods once the game runs again.",
         "SLOTS IN {dest}": "SLOTS IN {dest}",
+        "Change Warehouse": "Change Warehouse",
         "Empty": "Empty",
         "Shared slot": "Shared slot",
         "{n} of {max}": "{n} of {max}"

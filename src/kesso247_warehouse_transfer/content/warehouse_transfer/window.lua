@@ -156,9 +156,12 @@ local function hbox(children) return layout(builtin.type.Orientation.Horizontal,
 local function vbox(children) return layout(builtin.type.Orientation.Vertical, children) end
 
 --- A Component around a layout: the only way to give a block a size, a padding or a background.
--- def: size {w, h} (fixed; -1 = free), padding {top, right, bottom, left}, backgroundColor.
+-- def: size {w, h} (fixed; -1 = free), padding {top, right, bottom, left}, backgroundColor, middle.
+-- A block keeps its natural height, at the top of its place, or in the middle with `middle`. (In the
+-- game's gravity -1 fills the place, 0 is the start, 0.5 the middle; filling blocks shared the spare
+-- height of the window and stretched the goods rows, revision 24.)
 local function block(def, child)
-	local s = {}
+	local s = { gravity = { -1, def.middle and 0.5 or 0 } }
 	if def.size then s.size = def.size; s.maxSize = def.size end
 	if def.minSize then s.minSize = def.minSize end
 	if def.backgroundColor then s.backgroundColor = def.backgroundColor end
@@ -177,11 +180,14 @@ local function verticalSpacer()
 	return builtin.Component{ meta = { class = "vertical-spacer" } }
 end
 
---- A game button. opts: primary, enabled, tooltip, width.
+--- A game button. opts: primary, enabled, tooltip, width, middle (with width: in the middle of its row).
 local function button(label, onClick, opts)
 	opts = opts or {}
 	local meta = { class = opts.primary and "primary" or "secondary", enabled = opts.enabled ~= false, tooltip = opts.tooltip }
-	if opts.width then meta.styleSheet = style{ size = { opts.width, -1 }, maxSize = { opts.width, -1 } } end
+	if opts.width then
+		meta.styleSheet = style{ size = { opts.width, -1 }, maxSize = { opts.width, -1 },
+			gravity = { 0, opts.middle and 0.5 or 0 } }
+	end
 	local node = builtin.Button{
 		meta = meta,
 		content = builtin.TextView{ meta = { class = "font-scale-body" }, text = label },
@@ -271,12 +277,6 @@ local function bodyHeight()
 	return math.floor((session.screenH or DEFAULT_SCREEN_H) * MAX_PART) - 84
 end
 
---- Shares `room` between the warehouse list and the slots of the chosen one, from what they need. The
--- slots get what they need, up to 45% or what the list leaves free; the list gets all the rest.
-local function shareHeight(room, listNeed, slotsNeed)
-	local slots = math.min(slotsNeed, math.floor(math.max(room * 0.45, room - listNeed)))
-	return room - slots, slots
-end
 local TransferWindow
 
 local function closeWindow()
@@ -410,17 +410,16 @@ local function goodStatus(g, destName, actions)
 	return vbox(lines)
 end
 
---- The list of warehouses as buttons (for the source or the destination).
-local function warehouseList(entities, selected, onPick, describe, width)
+--- The list of warehouses as buttons (to choose the source or the destination).
+local function warehouseList(entities, onPick, describe, width)
 	local rows = {}
 	for _i, e in ipairs(entities) do
 		local m = model.warehouse(e)
 		if m then
-			local isSel = e == selected
 			if #rows > 0 then rows[#rows + 1] = gap(1, 6) end
 			rows[#rows + 1] = builtin.Button{
 				meta = { class = "secondary", styleSheet = style{ size = { width, 56 }, maxSize = { width, 56 } } },
-				content = vbox({ text(m.name, isSel and GREEN or WHITE), text(describe(m), MUTED) }),
+				content = vbox({ text(m.name, WHITE), text(describe(m), MUTED) }),
 				onClick = function()
 					local ok, err = pcall(onPick, e)
 					if not ok then log.info("pick failed: " .. tostring(err)) end
@@ -784,7 +783,7 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 			local entities = {}
 			for _i, e in ipairs(owned) do if matches(e, needle) then entities[#entities + 1] = e end end
 			sortByName(entities, function(e) return model.entityName(e) or "" end)
-			left[#left + 1] = fit(warehouseList(entities, nil, function(e) source:set(e); amounts:set({}) end, function(m)
+			left[#left + 1] = fit(warehouseList(entities, function(e) source:set(e); amounts:set({}) end, function(m)
 				local n = #planner.sourceGoods(m).goods
 				return tr("{n} good(s) that can move", { n = n })
 			end, LEFT_W - 40), LEFT_W, #entities * WAREHOUSE_ROW_H, bodyHeight() - 130)
@@ -831,8 +830,8 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 				local value = amountOf(g, current)
 				local row = {
 					hbox({
-						block({ size = { 190, -1 } }, withIcon(cargo, vbox({ text(model.cargoName(cargo)), text(tr("{n} in stock", { n = fmt(g.amount) }), MUTED) }))),
-						block({ size = { 130, 36 } }, builtin.TextInputField{
+						block({ size = { 190, -1 }, middle = true }, withIcon(cargo, vbox({ text(model.cargoName(cargo)), text(tr("{n} in stock", { n = fmt(g.amount) }), MUTED) }))),
+						block({ size = { 130, 36 }, middle = true }, builtin.TextInputField{
 							meta = { tooltip = tr("Amount to move") },
 							value = tostring(value),
 							placeholderText = "0",
@@ -843,9 +842,9 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 							end,
 						}),
 						gap(10, 1),
-						button(tr("All"), function() setAmount(cargo, g.amount) end, { width = 80 }),
+						button(tr("All"), function() setAmount(cargo, g.amount) end, { width = 80, middle = true }),
 						gap(6, 1),
-						button(tr("None"), function() setAmount(cargo, 0) end, { width = 80 }),
+						button(tr("None"), function() setAmount(cargo, 0) end, { width = 80, middle = true }),
 					}),
 				}
 				if value > 0 then
@@ -889,54 +888,61 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 		end
 
 		-- edit view: right column ----------------------------------------------------------------
+		-- first the list to choose from; once a warehouse is chosen, only that one and its slots
 		local right = { heading(tr("TO")), gap(1, 6) }
-		if src ~= nil then
+		local function describe(m)
+			local s = planner.slotSummary(m)
+			local line = tr("{free} of {all} slots free", { free = s.free, all = s.usable })
+			local requests = rows.requests or {}
+			if #requests > 0 then
+				local p = planner.plan(src, m, requests)
+				line = line .. " · " .. tr("{ok} of {n} fit fully", { ok = #p.goods - p.problems, n = #p.goods })
+			end
+			return line
+		end
+		local function searchBox()
+			return block({ size = { RIGHT_W, 36 } }, builtin.TextInputField{
+				meta = { tooltip = tr("Search warehouses") },
+				value = search:old() or "",
+				placeholderText = tr("Search warehouses"),
+				onValueChange = function(v) if type(v) == "string" then search:set(v) end end,
+				onTyping = function(v) if type(v) == "string" then search:set(v) end end,
+			})
+		end
+		if src == nil then
+			right[#right + 1] = searchBox()
+			right[#right + 1] = gap(1, 8)
+			right[#right + 1] = text(wrap(tr("Choose the source first."), 40), MUTED)
+		elseif dst then
+			right[#right + 1] = text(dst.name, GREEN)
+			right[#right + 1] = text(describe(dst), MUTED)
+			right[#right + 1] = gap(1, 8)
+			right[#right + 1] = button(tr("Change Warehouse"), function()
+				dest:set(nil)
+				picking:set(nil)
+				note:set(nil)
+			end, { width = RIGHT_W - 12 })
+			right[#right + 1] = gap(1, 12)
+			right[#right + 1] = heading(tr("SLOTS IN {dest}", { dest = dst.name }))
+			right[#right + 1] = gap(1, 6)
+			local summary, summaryH = slotSummary(dst, RIGHT_W - 24)
+			right[#right + 1] = fit(summary, RIGHT_W, summaryH, bodyHeight() - 170)
+		else
 			right[#right + 1] = button(picking:old() == "dest" and tr("Picking: click a warehouse (click here to stop)") or tr("Pick on map"),
 				function() picking:set(picking:old() == "dest" and nil or "dest"); note:set(nil) end, { width = RIGHT_W - 12 })
 			right[#right + 1] = gap(1, 8)
-		end
-		right[#right + 1] = block({ size = { RIGHT_W, 36 } }, builtin.TextInputField{
-			meta = { tooltip = tr("Search warehouses") },
-			value = search:old() or "",
-			placeholderText = tr("Search warehouses"),
-			onValueChange = function(v) if type(v) == "string" then search:set(v) end end,
-			onTyping = function(v) if type(v) == "string" then search:set(v) end end,
-		})
-		right[#right + 1] = gap(1, 8)
-		if src ~= nil then
+			right[#right + 1] = searchBox()
+			right[#right + 1] = gap(1, 8)
 			local entities = {}
 			for _i, e in ipairs(owned) do
-				if e ~= src.entity and e ~= dstEntity and matches(e, needle) then entities[#entities + 1] = e end
+				if e ~= src.entity and matches(e, needle) then entities[#entities + 1] = e end
 			end
 			sortByName(entities, function(e) return model.entityName(e) or "" end)
-			-- the chosen destination is always the first one, whatever the search says
-			if dst then table.insert(entities, 1, dstEntity) end
-			local requests = rows.requests or {}
-			-- the rest of the column under the search box is for the list and the slots
-			local listNeed = #entities * WAREHOUSE_ROW_H
-			local listH, slotsH = bodyHeight() - 118, 0
-			local summary, summaryH
-			if dst then
-				summary, summaryH = slotSummary(dst, RIGHT_W - 24)
-				listH, slotsH = shareHeight(listH - 42, listNeed, summaryH)
-			end
-			right[#right + 1] = fit(warehouseList(entities, dstEntity, function(e) dest:set(e); note:set(nil) end, function(m)
-				local s = planner.slotSummary(m)
-				local line = tr("{free} of {all} slots free", { free = s.free, all = s.usable })
-				if #requests > 0 then
-					local p = planner.plan(src, m, requests)
-					line = line .. " · " .. tr("{ok} of {n} fit fully", { ok = #p.goods - p.problems, n = #p.goods })
-				end
-				return line
-			end, RIGHT_W - 24), RIGHT_W, listNeed, listH)
-			if dst then
-				right[#right + 1] = gap(1, 12)
-				right[#right + 1] = heading(tr("SLOTS IN {dest}", { dest = dst.name }))
-				right[#right + 1] = gap(1, 6)
-				right[#right + 1] = fit(summary, RIGHT_W, summaryH, slotsH)
-			end
-		else
-			right[#right + 1] = text(wrap(tr("Choose the source first."), 40), MUTED)
+			right[#right + 1] = fit(warehouseList(entities, function(e)
+				dest:set(e)
+				picking:set(nil)
+				note:set(nil)
+			end, describe, RIGHT_W - 24), RIGHT_W, #entities * WAREHOUSE_ROW_H, bodyHeight() - 118)
 		end
 
 		left[#left + 1] = verticalSpacer()
