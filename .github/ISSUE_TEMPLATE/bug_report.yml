@@ -15,7 +15,7 @@ body:
     attributes:
       label: Mod version
       description: The version in the mod's name in the mod list.
-      placeholder: v0.1.0
+      placeholder: v1.0
     validations:
       required: true
 

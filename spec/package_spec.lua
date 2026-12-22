@@ -35,7 +35,7 @@ describe("modinfo.json", function()
 	it("keeps names, summaries and descriptions within the rules", function()
 		for lang, e in pairs(entries) do
 			assert.truthy(#e.name <= 32, lang .. " name too long")
-			assert.truthy(e.name:match("%(v%d+%.%d+%.%d+%)$"), lang .. " name lacks (vX.Y.Z)")
+			assert.truthy(e.name:match("%(v%d+%.%d+%)$"), lang .. " name lacks (vX.Y)")
 			assert.truthy(utf8.len(e.summary) <= 100, lang .. " summary too long")
 			assert.falsy(e.summary:find("\n"), lang .. " summary has a line break")
 			assert.falsy(e.description:find("\n"), lang .. " description has a line break")
@@ -46,15 +46,15 @@ describe("modinfo.json", function()
 			end
 		end
 	end)
-	it("has the version of the name as the newest changelog entry, in every language and in CHANGELOG.md", function()
+	it("shows vX.Y in the name, and the full vX.Y.Z as the newest changelog entry in every language", function()
 		local headings = { en = "CHANGELOG", es = "REGISTRO DE CAMBIOS", de = "ÄNDERUNGEN", zh_CN = "更新日志" }
-		local version = info.name:match("%((v%d+%.%d+%.%d+)%)$")
+		local version = read_file("CHANGELOG.md"):match("\n## (v%d+%.%d+%.%d+)")
+		assert.truthy(version, "CHANGELOG.md lacks vX.Y.Z")
 		for lang, e in pairs(entries) do
-			assert.truthy(e.name:find("(" .. version .. ")", 1, true), lang .. " has another version")
+			assert.truthy(e.name:find("(" .. version:match("^v%d+%.%d+") .. ")", 1, true), lang .. " has another version")
 			local newest = "<h4>" .. headings[lang] .. "</h4><p><strong>" .. version .. "</strong></p><ul>"
 			assert.truthy(e.description:find(newest, 1, true), lang .. " changelog lacks " .. version)
 		end
-		assert.equal(version, read_file("CHANGELOG.md"):match("\n## (v[%d%.]+)"))
 	end)
 	it("has spaces around parentheses in the texts", function()
 		for lang, e in pairs(entries) do
