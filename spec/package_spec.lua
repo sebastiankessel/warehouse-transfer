@@ -61,6 +61,23 @@ describe("modinfo.json", function()
 			if newest then assert.equal(shown, newest:match("^v%d+%.%d+")) end
 		end
 	end)
+	-- Seb's rule (2026-12-21): the newest version is always on top.
+	it("lists the versions newest first in every changelog", function()
+		local function rank(v)
+			local a, b, c = v:match("^v(%d+)%.(%d+)%.(%d+)$")
+			assert.truthy(a, "not vX.Y.Z: " .. v)
+			return a * 1000000 + b * 1000 + c
+		end
+		local function check(where, text, pattern)
+			local last = math.huge
+			for v in text:gmatch(pattern) do
+				assert.truthy(rank(v) < last, where .. ": " .. v .. " is below an older version")
+				last = rank(v)
+			end
+		end
+		check("CHANGELOG.md", read_file("CHANGELOG.md"), "\n## (v[%d%.]+)")
+		for lang, e in pairs(entries) do check(lang, e.description, "<p><strong>(v[%d%.]+)</strong></p>") end
+	end)
 	it("has spaces around parentheses in the texts", function()
 		for lang, e in pairs(entries) do
 			local plain = e.description:gsub("<[^>]*>", " ")
@@ -91,7 +108,7 @@ describe("files", function()
 	local files = lines(list_files(DIR))
 	it("uses lowercase names without spaces, and no BOM", function()
 		for _, f in ipairs(files) do
-			assert.truthy(f:match("^[a-z0-9_./]+$") or f:match("^_metadata/[0-9]+%.png$"), "bad file name " .. f)
+			assert.truthy(f:match("^[a-z0-9_./]+$") or f:match("^[a-z0-9_./]+@2x%.tga$") or f:match("^_metadata/[0-9]+%.png$"), "bad file name " .. f)
 			local head = read_file(DIR .. "/" .. f):sub(1, 3)
 			assert.falsy(head == "\239\187\191", "BOM in " .. f)
 		end
@@ -120,7 +137,7 @@ end)
 
 describe("lua", function()
 	it("declares no globals but data()", function()
-		for _, f in ipairs(lines(list_files(DIR .. "/content"))) do
+		for _, f in ipairs(lines(list_files(DIR .. "/content"))) do if f:match("%.lua$") then
 			local code = read_file(DIR .. "/content/" .. f)
 			local env = setmetatable({}, {
 				__index = _G,
@@ -132,7 +149,7 @@ describe("lua", function()
 			local chunk = assert(load(code, "@" .. f, "t", env))
 			local ok, err = pcall(chunk)
 			assert.truthy(ok, tostring(err))
-		end
+		end end
 	end)
 	it("has every window text in strings.json", function()
 		local strings = load_json("strings.json").en

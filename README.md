@@ -5,7 +5,7 @@ It checks that the destination has a slot for each good, that the slot is free o
 good, and that there is space. It shows what fits, what doesn't and why, and asks before it moves
 anything.
 
-Status: version 1.0 (revision 28). See `docs/testing.md` for the in-game checks.
+Status: version 1.1 (revision 29). See `docs/testing.md` for the in-game checks.
 
 ## Layout
 

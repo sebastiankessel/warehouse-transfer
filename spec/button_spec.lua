@@ -25,10 +25,32 @@ describe("button.script.lua", function()
 		local B = require(MOD_ID .. "::/warehouse_transfer/button.script.lua")
 		local inst = mock.instance(B.ModButton())
 		local tree = inst.render()
-		mock.button(tree, "Transfer").props.onClick()
+		mock.find(tree, "Button").props.onClick()
 		local found = false
 		for _, l in ipairs(LOG) do if l:find("could not open the window", 1, true) then found = true end end
 		assert.truthy(found)
 		package.preload[WINDOW] = nil
+	end)
+
+	it("shows the mod's icon, no text, and says what it does in the tooltip", function()
+		local B = require(MOD_ID .. "::/warehouse_transfer/button.script.lua")
+		local button = mock.find(mock.instance(B.ModButton()).render(), "Button")
+		assert.equal("ImageView", button.props.content.kind)
+		assert.equal("", mock.texts(button))
+		assert.truthy(button.props.meta.tooltip:find("Warehouse Transfer", 1, true))
+		-- the game finds the @2x file by the name without it
+		local file = button.props.content.props.path:match("^" .. MOD_ID .. "::/(.+)%.tga$")
+		assert.truthy(file)
+		assert.truthy(#read_file("src/" .. MOD_ID .. "/content/" .. file .. "@2x.tga") > 0)
+	end)
+
+	it("shows the old text when the icon can't be drawn", function()
+		local styleutil = mock.GAME["::/gui/main/styleutil.tl"]
+		local real = styleutil.makeStyle
+		styleutil.makeStyle = function() error("boom") end
+		local B = require(MOD_ID .. "::/warehouse_transfer/button.script.lua")
+		local tree = mock.instance(B.ModButton()).render()
+		styleutil.makeStyle = real
+		assert.truthy(mock.button(tree, "Transfer"))
 	end)
 end)

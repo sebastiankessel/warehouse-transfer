@@ -34,7 +34,7 @@ end
 local function openFromModButton()
 	local button = mock.instance(B.ModButton())
 	button.render()
-	click(button, "Transfer")
+	mock.find(button.tree, "Button").props.onClick()
 	assert.truthy(mock.windows.opened, "the window did not open")
 	local win = mock.windows.opened()
 	assert.equal("Window", win.kind)
