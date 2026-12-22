@@ -61,6 +61,23 @@ describe("modinfo.json", function()
 			if newest then assert.equal(shown, newest:match("^v%d+%.%d+")) end
 		end
 	end)
+	-- Seb's rule (2026-12-21): the newest version is always on top.
+	it("lists the versions newest first in every changelog", function()
+		local function rank(v)
+			local a, b, c = v:match("^v(%d+)%.(%d+)%.(%d+)$")
+			assert.truthy(a, "not vX.Y.Z: " .. v)
+			return a * 1000000 + b * 1000 + c
+		end
+		local function check(where, text, pattern)
+			local last = math.huge
+			for v in text:gmatch(pattern) do
+				assert.truthy(rank(v) < last, where .. ": " .. v .. " is below an older version")
+				last = rank(v)
+			end
+		end
+		check("CHANGELOG.md", read_file("CHANGELOG.md"), "\n## (v[%d%.]+)")
+		for lang, e in pairs(entries) do check(lang, e.description, "<p><strong>(v[%d%.]+)</strong></p>") end
+	end)
 	it("has spaces around parentheses in the texts", function()
 		for lang, e in pairs(entries) do
 			local plain = e.description:gsub("<[^>]*>", " ")
