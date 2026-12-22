@@ -23,7 +23,8 @@ offline only (68 specs with stand-ins for the engine and the GUI). Use a throwaw
       whether the warehouse card is registered.
 - [ ] A3. Open one of your warehouses. A **Transfer Stock** section shows right after Stocks, above Diagram,
       with a **Transfer Stock to Another Warehouse** button, in the look of the On the Map section.
-      A **Transfer** button also shows in the mod buttons at the top of the screen.
+      A button with a warehouse icon also shows in the mod buttons at the top of the screen, filled like the
+      buttons next to it. Hovering shows "Warehouse Transfer: move goods between your warehouses."
 - [ ] A4. Press Transfer Stock to Another Warehouse. The window opens without an error. If red text says "This game doesn't give mods the stock command",
       the command is missing with debug mode off. Write that down and go to B.
 - [ ] A5. Otherwise select one good, type a small amount (10), select a destination that fits,

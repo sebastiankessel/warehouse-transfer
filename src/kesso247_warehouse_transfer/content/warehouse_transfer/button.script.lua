@@ -1,4 +1,4 @@
---- The fallback "Transfer" button in the mod button area at the top of the screen. It loads while
+--- The icon button in the mod button area at the top of the screen. It loads while
 -- the game UI starts, so it loads nothing of this mod but log.lua: the window module is loaded on
 -- the first click, inside pcall. An error there is logged and never stops the game UI.
 local MOD = "kesso247_warehouse_transfer"
@@ -6,6 +6,7 @@ local req = ug_require or require
 
 local react = req("::/gui/main/react.lua")
 local builtin = req("::/gui/main/builtin.lua")
+local styleutil = req("::/gui/main/styleutil.tl")
 local log = require(MOD .. "::/warehouse_transfer/log.lua")
 
 local okArea, modButtonArea = pcall(req, "::/gui/main/main_mod_button_area.tl")
@@ -21,6 +22,22 @@ end
 
 local function window()
 	return require(MOD .. "::/warehouse_transfer/window.lua")
+end
+
+-- the mod's own icon: a warehouse with an arrow (tools/art/make_icon.py draws it). The file is
+-- toolbar_icon@2x.tga. If it can't be shown, the button has its old text.
+local ICON = MOD .. "::/warehouse_transfer/toolbar_icon.tga"
+local function icon()
+	local ok, node = pcall(function()
+		return builtin.ImageView{
+			meta = { styleSheet = styleutil.makeStyle{ size = { 26, 26 } } },
+			path = ICON,
+			scaling = builtin.type.ImageViewScaling.AutoFit,
+		}
+	end)
+	if ok then return node end
+	log.once("toolbar icon failed: " .. tostring(node))
+	return builtin.TextView{ meta = { class = "font-scale-body" }, text = tr("Transfer") }
 end
 
 local diagnosed = false
@@ -55,8 +72,8 @@ local function buttonFn()
 			orientation = builtin.type.Orientation.Horizontal,
 			children = {
 				builtin.Button{
-					meta = { tooltip = tr("Warehouse Transfer: move goods between your warehouses.") },
-					content = builtin.TextView{ meta = { class = "font-scale-body" }, text = tr("Transfer") },
+					meta = { class = "kwt-toolbar", tooltip = tr("Warehouse Transfer: move goods between your warehouses.") },
+					content = icon(),
 					onClick = function()
 						diagnose()
 						local okOpen, err = pcall(function() window().openWindow(nil) end)

@@ -215,6 +215,10 @@ mock.GAME = {
 	},
 	["::/gui/main/main_mod_button_area.tl"] = { MainModButtonAreaExtension = "::MainModButtonAreaExtension" },
 }
+-- stylesheets load with require, not ug_require
+package.preload["::/gui/main/stylesheetutil.lua"] = function()
+	return { makeAdder = function(result) return function(selector, style) result[#result + 1] = { selector, style } end end }
+end
 ug_require = function(path) -- luacheck: ignore 121
 	local m = mock.GAME[path]
 	if m == nil then error("no game module " .. path) end

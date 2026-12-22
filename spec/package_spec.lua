@@ -91,7 +91,7 @@ describe("files", function()
 	local files = lines(list_files(DIR))
 	it("uses lowercase names without spaces, and no BOM", function()
 		for _, f in ipairs(files) do
-			assert.truthy(f:match("^[a-z0-9_./]+$") or f:match("^_metadata/[0-9]+%.png$"), "bad file name " .. f)
+			assert.truthy(f:match("^[a-z0-9_./]+$") or f:match("^[a-z0-9_./]+@2x%.tga$") or f:match("^_metadata/[0-9]+%.png$"), "bad file name " .. f)
 			local head = read_file(DIR .. "/" .. f):sub(1, 3)
 			assert.falsy(head == "\239\187\191", "BOM in " .. f)
 		end
@@ -120,7 +120,7 @@ end)
 
 describe("lua", function()
 	it("declares no globals but data()", function()
-		for _, f in ipairs(lines(list_files(DIR .. "/content"))) do
+		for _, f in ipairs(lines(list_files(DIR .. "/content"))) do if f:match("%.lua$") then
 			local code = read_file(DIR .. "/content/" .. f)
 			local env = setmetatable({}, {
 				__index = _G,
@@ -132,7 +132,7 @@ describe("lua", function()
 			local chunk = assert(load(code, "@" .. f, "t", env))
 			local ok, err = pcall(chunk)
 			assert.truthy(ok, tostring(err))
-		end
+		end end
 	end)
 	it("has every window text in strings.json", function()
 		local strings = load_json("strings.json").en
