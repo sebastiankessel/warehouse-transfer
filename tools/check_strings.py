@@ -32,7 +32,7 @@ BUTTON_LIMITS = {
     "Cancel": 19, "Back": 19, "Done": 19, "New transfer": 19,
     "Move only {n}": 23, "Review transfer": 25, "Transfer": 25, "Transfer what fits": 25,
     "Keep slot {slot} as it is": 35, "Use slot {slot}": 35,
-    "Skip": 19, "Use again": 19, "Copy slots": 25, "Empty This Warehouse": 35, "Copy Slot Setup": 47,
+    "Skip": 19, "Use again": 19, "Copy slots": 25, "Empty This Warehouse": 35, "Copy Slot Setup": 47, "Don't copy slot setup": 47,
     "Pick on map": 47, "Change Warehouse": 47, "Picking: click a warehouse (click here to stop)": 47,
 }
 

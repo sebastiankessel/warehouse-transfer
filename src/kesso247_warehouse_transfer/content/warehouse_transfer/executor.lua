@@ -58,6 +58,8 @@ function executor.gameDeps()
 			return api.cmd.debug.makeStockSetCargoAmountCmd(stockList, stockId, amount, cargo)
 		end,
 		makeLock = function(stockList, stockId, cargo)
+			-- without a good the slot is not set to anything any more (the harness does the same in game)
+			if cargo == nil then return api.cmd.makeStockListSetStocksCargoTypeCmd(stockList, { stockId }) end
 			return api.cmd.makeStockListSetStocksCargoTypeCmd(stockList, { stockId }, cargo)
 		end,
 		count = model.countFor,
@@ -455,30 +457,72 @@ function executor.runAll(legs, src, deps, onProgress, onDone)
 	nextLeg()
 end
 
---- Sets empty slots of a warehouse (planner.planSlots, changes). Each slot must still be empty; one that
--- fails doesn't stop the others. `onDone(results)` with { stockId, cargo, ok, problem } per slot.
-function executor.setSlots(changes, dst, deps, onDone)
+--- Sets one empty slot to a good, or to none (nil). `done(problem)`, nil when it worked.
+local function setSlot(deps, stockList, stockId, cargo, done)
+	if deps.countAll(stockList, stockId) ~= 0 then done("slot_not_empty") return end
+	send(deps, function() return deps.makeLock(stockList, stockId, cargo) end, function(ok, problem)
+		if not ok then done("lock_" .. tostring(problem)) return end
+		if deps.fixed(stockList, stockId) ~= cargo then done("lock_no_effect") return end
+		done(nil)
+	end)
+end
+
+--- Copies a slot setup (planner.planSlots, changes) and runs a transfer as one step: all or nothing.
+-- `run(finish)` is the transfer; it calls finish(summary). If a slot can't be set, the transfer does not
+-- run; if the transfer moves none of its goods, the slots go back too. When some goods moved, the slots
+-- stay, since the goods are in them. `onDone(summary)` with summary.slots =
+-- { ok, count, problem, stockId, notRestored = { stockId, ... } } when there were changes.
+function executor.runWithSlots(changes, dst, deps, run, onDone)
+	if #changes == 0 then run(onDone) return end
 	deps = deps or executor.gameDeps()
-	local results = {}
+	local done = {}
+	local function restore(summary)
+		local steps = {}
+		for i = #done, 1, -1 do
+			local c = done[i]
+			steps[#steps + 1] = function(nextStep)
+				setSlot(deps, dst.stockList, c.stockId, c.from, function(problem)
+					if problem then
+						summary.slots.notRestored[#summary.slots.notRestored + 1] = c.stockId
+						log.info(string.format("slot %d of %s could not be set back: %s", c.stockId, tostring(dst.name), problem))
+					end
+					nextStep(true)
+				end)
+			end
+		end
+		chain(steps, function() onDone(summary) end)
+	end
 	local steps = {}
+	local failedAt
 	for _i, c in ipairs(changes) do
 		steps[#steps + 1] = function(nextStep)
-			local function finish(problem)
-				results[#results + 1] = { stockId = c.stockId, cargo = c.to, ok = problem == nil, problem = problem }
-				if problem then log.info(string.format("slot %d of %s not set to cargo %s: %s", c.stockId, tostring(dst.name), tostring(c.to), problem)) end
+			setSlot(deps, dst.stockList, c.stockId, c.to, function(problem)
+				if problem then
+					failedAt = c.stockId
+					nextStep(false, problem)
+					return
+				end
+				done[#done + 1] = c
 				nextStep(true)
-			end
-			if deps.countAll(dst.stockList, c.stockId) ~= 0 then finish("slot_not_empty") return end
-			send(deps, function() return deps.makeLock(dst.stockList, c.stockId, c.to) end, function(ok, problem)
-				if not ok then finish("lock_" .. tostring(problem)) return end
-				if deps.fixed(dst.stockList, c.stockId) ~= c.to then finish("lock_no_effect") return end
-				finish(nil)
 			end)
 		end
 	end
-	chain(steps, function()
-		log.info(string.format("slot setup of %s: %d slot(s) handled", tostring(dst.name), #results))
-		onDone(results)
+	chain(steps, function(ok, problem)
+		log.info(string.format("slot setup of %s: %s", tostring(dst.name),
+			ok and (#done .. " slot(s) set") or ("slot " .. tostring(failedAt) .. " failed (" .. tostring(problem) .. "), going back")))
+		if not ok then
+			restore({ results = {}, slots = { ok = false, count = 0, problem = problem, stockId = failedAt, notRestored = {} } })
+			return
+		end
+		run(function(summary)
+			local moved = #summary.results == 0
+			for _i, r in ipairs(summary.results) do
+				-- an undo that failed can leave goods in the slots: moved is nil then
+				if r.ok or r.moved == nil then moved = true end
+			end
+			summary.slots = { ok = moved, count = moved and #done or 0, notRestored = {} }
+			if moved then onDone(summary) else restore(summary) end
+		end)
 	end)
 end
 

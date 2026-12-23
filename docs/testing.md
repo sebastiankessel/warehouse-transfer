@@ -176,16 +176,20 @@ spaces) and at the right width in Russian.
 - [ ] W4. The warehouse list: "slots free · fit fully" stays inside its button in every language checked.
 - [ ] W5. English looks the same as in revision 25.
 
-## Revision 32 checks (version 1.2.0)
+## Revision 33 checks (version 1.2.0)
 
 New: Empty This Warehouse and Copy Slot Setup. Neither has run in the game yet. Use a copy of a save.
 
 Copy Slot Setup:
-- [ ] X1. Choose a source and a new, empty warehouse. Press Copy Slot Setup: the list names each slot and
-      its good. Press Copy slots: "Slots set in ..." shows, and the warehouse's own window has the same goods.
-- [ ] X2. Do it again: "already has these slots", and no Copy slots button.
-- [ ] X3. A destination with goods in some slots: those slots are not in the list and keep their goods.
-- [ ] X4. An empty slot that is set to another good shows in amber as "change from ... (empty) to ...".
+- [ ] X1. Choose a source and a new, empty warehouse. Press Copy Slot Setup: the slots show in amber with
+      their new goods. The warehouse's own window still shows the old setup.
+- [ ] X2. Press Cancel, or "Don't copy slot setup": the warehouse's own window still shows the old setup.
+- [ ] X3. Copy again, Review transfer: "Slots that change" lists every slot. Transfer: the slots are set and
+      the goods are in them.
+- [ ] X4. The same with all amounts at 0: the review asks about the slots only, and Copy slots sets them.
+- [ ] X5. A destination with goods in some slots: those slots don't change. An empty slot that was set to
+      another good shows as "change from ... (empty) to ...".
+- [ ] X6. Copy, then Empty This Warehouse: that review lists the slots too.
 
 Empty This Warehouse:
 - [ ] Y1. A source with more of a good than one warehouse can take: the review splits it, nearest warehouse

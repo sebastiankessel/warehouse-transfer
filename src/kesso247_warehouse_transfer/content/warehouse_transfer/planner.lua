@@ -370,6 +370,27 @@ function planner.planSlots(src, dst)
 	return result
 end
 
+--- `m` as it will be once `changes` (planSlots) are made. `m` itself stays as it is.
+function planner.withSlots(m, changes)
+	if #changes == 0 then return m end
+	local to = {}
+	for _i, c in ipairs(changes) do to[c.stockId] = c.to end
+	local out = {}
+	for k, v in pairs(m) do out[k] = v end
+	out.slots = {}
+	for i, slot in ipairs(m.slots) do
+		local cargo = to[slot.stockId]
+		if cargo then
+			local copy = {}
+			for k, v in pairs(slot) do copy[k] = v end
+			copy.fixed, copy.holds, copy.counts, copy.count = cargo, { cargo }, { [cargo] = 0 }, 0
+			slot = copy
+		end
+		out.slots[i] = slot
+	end
+	return out
+end
+
 --- Whether two results of planSlots change the same slots in the same way.
 function planner.sameSlots(a, b)
 	if #a.changes ~= #b.changes then return false end

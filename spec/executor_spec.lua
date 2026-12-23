@@ -477,27 +477,57 @@ describe("executor.runAll", function()
 	end)
 end)
 
-describe("executor.setSlots", function()
-	it("sets empty slots, skips one that filled up, and goes on", function()
-		local store = { [2] = { [0] = { n = {} }, [1] = { n = { [OIL] = 3 } }, [2] = { fixed = OIL, n = {} } } }
-		local results
-		executor.setSlots({ { stockId = 0, to = GRAIN }, { stockId = 1, to = FUEL }, { stockId = 2, from = OIL, to = FUEL } },
-			S.warehouse(2, {}), (fakeGame(store)), function(r) results = r end)
-		assert.equal(GRAIN, store[2][0].fixed)
-		assert.equal(3, store[2][1].n[OIL])
-		assert.equal(FUEL, store[2][2].fixed)
-		assert.is_true(results[1].ok)
-		assert.equal("slot_not_empty", results[2].problem)
-		assert.is_true(results[3].ok)
+describe("executor.runWithSlots", function()
+	local changes = { { stockId = 0, to = GRAIN }, { stockId = 1, from = OIL, to = FUEL } }
+	local store
+	before_each(function() store = { [2] = { [0] = { n = {} }, [1] = { fixed = OIL, n = {} } } } end)
+	local function go(deps, results, onRun)
+		local ran, summary = false, nil
+		executor.runWithSlots(changes, S.warehouse(2, {}), deps, function(finish)
+			ran = true
+			if onRun then onRun() end
+			finish({ results = results })
+		end, function(s) summary = s end)
+		return ran, summary
+	end
+
+	it("sets the slots, then runs the transfer", function()
+		local ran, s = go((fakeGame(store)), { { cargo = GRAIN, ok = true, moved = 5 } }, function()
+			assert.equal(GRAIN, store[2][0].fixed)
+			assert.equal(FUEL, store[2][1].fixed)
+		end)
+		assert.is_true(ran)
+		assert.same({ ok = true, count = 2, notRestored = {} }, s.slots)
 	end)
 
-	it("reports a refused or ignored command", function()
-		local store = { [2] = { [0] = { n = {} }, [1] = { n = {} } } }
-		local results
-		executor.setSlots({ { stockId = 0, to = GRAIN }, { stockId = 1, to = FUEL } }, S.warehouse(2, {}),
-			(fakeGame(store, { refuse = function(_, n) return n == 1 end, noEffect = function(_, n) return n == 2 end })),
-			function(r) results = r end)
-		assert.equal("lock_refused", results[1].problem)
-		assert.equal("lock_no_effect", results[2].problem)
+	it("keeps the slots when there are no goods to move", function()
+		local _, s = go((fakeGame(store)), {})
+		assert.is_true(s.slots.ok)
+		assert.equal(FUEL, store[2][1].fixed)
+	end)
+
+	it("puts every slot back and moves nothing when one can't be set", function()
+		local ran, s = go((fakeGame(store, { refuse = function(_, n) return n == 2 end })), {})
+		assert.is_false(ran)
+		assert.is_nil(store[2][0].fixed)
+		assert.equal(OIL, store[2][1].fixed)
+		assert.is_false(s.slots.ok)
+		assert.equal("lock_refused", s.slots.problem)
+		assert.equal(1, s.slots.stockId)
+		assert.same({}, s.slots.notRestored)
+	end)
+
+	it("puts the slots back when no good moved", function()
+		local _, s = go((fakeGame(store)), { { cargo = GRAIN, ok = false, moved = 0 } })
+		assert.is_false(s.slots.ok)
+		assert.is_nil(store[2][0].fixed)
+		assert.equal(OIL, store[2][1].fixed)
+	end)
+
+	it("never clears a slot that holds goods, and says which one it left", function()
+		local _, s = go((fakeGame(store)), { { cargo = GRAIN, ok = false, moved = 0 } }, function() store[2][0].n[GRAIN] = 3 end)
+		assert.same({ 0 }, s.slots.notRestored)
+		assert.equal(3, store[2][0].n[GRAIN])
+		assert.equal(OIL, store[2][1].fixed)
 	end)
 end)
