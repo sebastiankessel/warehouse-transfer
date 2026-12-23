@@ -102,8 +102,6 @@
         "{good}: moved {n} to {dest}.": "{good}: moved {n} to {dest}.",
         "Moved out of {src}: {n}.": "Moved out of {src}: {n}.",
         "Empty {src}": "Empty {src}",
-        "Goods go to {dest} first, then to the nearest warehouse with room. Skip the ones you don't want to use.": "Goods go to {dest} first, then to the nearest warehouse with room. Skip the ones you don't want to use.",
-        "Goods go to the nearest warehouse with room first. Skip the ones you don't want to use.": "Goods go to the nearest warehouse with room first. Skip the ones you don't want to use.",
         "Skip": "Skip",
         "STAYS IN {src}": "STAYS IN {src}",
         "{good}: {n}. No more space in the warehouses used here.": "{good}: {n}. No more space in the warehouses used here.",
@@ -124,7 +122,10 @@
         "Empty This Warehouse": "Empty This Warehouse",
         "Move everything out, to one or more of your other warehouses.": "Move everything out, to one or more of your other warehouses.",
         "Copy Slot Setup": "Copy Slot Setup",
-        "Set the empty slots here to the same goods as in {src}.": "Set the empty slots here to the same goods as in {src}."
+        "Set the empty slots here to the same goods as in {src}.": "Set the empty slots here to the same goods as in {src}.",
+        "Filled in this order: {list}. Skip the ones you don't want to use.": "Filled in this order: {list}. Skip the ones you don't want to use.",
+        "your chosen destination": "your chosen destination",
+        "{km} km away": "{km} km away"
     },
     "de": {
         "The game accepted the stock command, but the slot shows {after} instead of {target} (it held {before}).": "Das Spiel hat den Bestandsbefehl angenommen, aber der Platz zeigt {after} statt {target} (vorher {before}).",
@@ -229,8 +230,6 @@
         "{good}: moved {n} to {dest}.": "{good}: {n} nach {dest} verschoben.",
         "Moved out of {src}: {n}.": "Aus {src} verschoben: {n}.",
         "Empty {src}": "{src} leeren",
-        "Goods go to {dest} first, then to the nearest warehouse with room. Skip the ones you don't want to use.": "Waren gehen zuerst nach {dest}, dann in das nächste Lager mit Platz. Überspringe Lager, die du nicht nutzen willst.",
-        "Goods go to the nearest warehouse with room first. Skip the ones you don't want to use.": "Waren gehen zuerst in das nächste Lager mit Platz. Überspringe Lager, die du nicht nutzen willst.",
         "Skip": "Überspringen",
         "STAYS IN {src}": "BLEIBT IN {src}",
         "{good}: {n}. No more space in the warehouses used here.": "{good}: {n}. Kein Platz mehr in den hier genutzten Lagern.",
@@ -251,7 +250,10 @@
         "Empty This Warehouse": "Dieses Lager leeren",
         "Move everything out, to one or more of your other warehouses.": "Alles in eines oder mehrere deiner anderen Lager verschieben.",
         "Copy Slot Setup": "Platzeinstellung kopieren",
-        "Set the empty slots here to the same goods as in {src}.": "Die leeren Plätze hier auf dieselben Waren einstellen wie in {src}."
+        "Set the empty slots here to the same goods as in {src}.": "Die leeren Plätze hier auf dieselben Waren einstellen wie in {src}.",
+        "Filled in this order: {list}. Skip the ones you don't want to use.": "Reihenfolge: {list}. Überspringe Lager, die du nicht nutzen willst.",
+        "your chosen destination": "dein gewähltes Ziel",
+        "{km} km away": "{km} km entfernt"
     },
     "fr": {
         "The game accepted the stock command, but the slot shows {after} instead of {target} (it held {before}).": "Le jeu a accepté la commande de stock, mais l’emplacement affiche {after} au lieu de {target} (avant : {before}).",
@@ -356,8 +358,6 @@
         "{good}: moved {n} to {dest}.": "{good} : {n} transférés vers {dest}.",
         "Moved out of {src}: {n}.": "Transférés depuis {src} : {n}.",
         "Empty {src}": "Vider {src}",
-        "Goods go to {dest} first, then to the nearest warehouse with room. Skip the ones you don't want to use.": "Les marchandises vont d’abord vers {dest}, puis vers l’entrepôt le plus proche qui a de la place. Ignorez ceux que vous ne voulez pas utiliser.",
-        "Goods go to the nearest warehouse with room first. Skip the ones you don't want to use.": "Les marchandises vont d’abord vers l’entrepôt le plus proche qui a de la place. Ignorez ceux que vous ne voulez pas utiliser.",
         "Skip": "Ignorer",
         "STAYS IN {src}": "RESTE DANS {src}",
         "{good}: {n}. No more space in the warehouses used here.": "{good} : {n}. Plus de place dans les entrepôts utilisés ici.",
@@ -378,7 +378,10 @@
         "Empty This Warehouse": "Vider cet entrepôt",
         "Move everything out, to one or more of your other warehouses.": "Tout transférer vers un ou plusieurs de vos autres entrepôts.",
         "Copy Slot Setup": "Copier les emplacements",
-        "Set the empty slots here to the same goods as in {src}.": "Régler les emplacements vides d’ici sur les mêmes marchandises que dans {src}."
+        "Set the empty slots here to the same goods as in {src}.": "Régler les emplacements vides d’ici sur les mêmes marchandises que dans {src}.",
+        "Filled in this order: {list}. Skip the ones you don't want to use.": "Ordre de remplissage : {list}. Ignorez ceux que vous ne voulez pas utiliser.",
+        "your chosen destination": "votre destination choisie",
+        "{km} km away": "à {km} km"
     },
     "it": {
         "The game accepted the stock command, but the slot shows {after} instead of {target} (it held {before}).": "Il gioco ha accettato il comando delle scorte, ma lo slot mostra {after} invece di {target} (prima: {before}).",
@@ -483,8 +486,6 @@
         "{good}: moved {n} to {dest}.": "{good}: {n} trasferiti a {dest}.",
         "Moved out of {src}: {n}.": "Trasferiti da {src}: {n}.",
         "Empty {src}": "Svuota {src}",
-        "Goods go to {dest} first, then to the nearest warehouse with room. Skip the ones you don't want to use.": "Le merci vanno prima a {dest}, poi al magazzino più vicino con spazio. Salta quelli che non vuoi usare.",
-        "Goods go to the nearest warehouse with room first. Skip the ones you don't want to use.": "Le merci vanno prima al magazzino più vicino con spazio. Salta quelli che non vuoi usare.",
         "Skip": "Salta",
         "STAYS IN {src}": "RESTA IN {src}",
         "{good}: {n}. No more space in the warehouses used here.": "{good}: {n}. Non c'è più spazio nei magazzini usati qui.",
@@ -505,7 +506,10 @@
         "Empty This Warehouse": "Svuota questo magazzino",
         "Move everything out, to one or more of your other warehouses.": "Trasferisci tutto in uno o più dei tuoi altri magazzini.",
         "Copy Slot Setup": "Copia impostazione slot",
-        "Set the empty slots here to the same goods as in {src}.": "Imposta gli slot vuoti di questo magazzino sulle stesse merci di {src}."
+        "Set the empty slots here to the same goods as in {src}.": "Imposta gli slot vuoti di questo magazzino sulle stesse merci di {src}.",
+        "Filled in this order: {list}. Skip the ones you don't want to use.": "Ordine di riempimento: {list}. Salta quelli che non vuoi usare.",
+        "your chosen destination": "la destinazione scelta",
+        "{km} km away": "a {km} km"
     },
     "es": {
         "The game accepted the stock command, but the slot shows {after} instead of {target} (it held {before}).": "El juego aceptó el comando de existencias, pero el espacio muestra {after} en lugar de {target} (antes tenía {before}).",
@@ -610,8 +614,6 @@
         "{good}: moved {n} to {dest}.": "{good}: se movieron {n} a {dest}.",
         "Moved out of {src}: {n}.": "Unidades sacadas de {src}: {n}.",
         "Empty {src}": "Vaciar {src}",
-        "Goods go to {dest} first, then to the nearest warehouse with room. Skip the ones you don't want to use.": "Las mercancías van primero a {dest} y luego al almacén más cercano con espacio. Omite los que no quieras usar.",
-        "Goods go to the nearest warehouse with room first. Skip the ones you don't want to use.": "Las mercancías van primero al almacén más cercano con espacio. Omite los que no quieras usar.",
         "Skip": "Omitir",
         "STAYS IN {src}": "SE QUEDA EN {src}",
         "{good}: {n}. No more space in the warehouses used here.": "{good}: {n}. No queda espacio en los almacenes que se usan aquí.",
@@ -632,7 +634,10 @@
         "Empty This Warehouse": "Vaciar este almacén",
         "Move everything out, to one or more of your other warehouses.": "Mueve todo a uno o varios de tus otros almacenes.",
         "Copy Slot Setup": "Copiar configuración de espacios",
-        "Set the empty slots here to the same goods as in {src}.": "Asigna los espacios vacíos de aquí a las mismas mercancías que en {src}."
+        "Set the empty slots here to the same goods as in {src}.": "Asigna los espacios vacíos de aquí a las mismas mercancías que en {src}.",
+        "Filled in this order: {list}. Skip the ones you don't want to use.": "Se llenan en este orden: {list}. Omite los que no quieras usar.",
+        "your chosen destination": "el destino que elegiste",
+        "{km} km away": "a {km} km"
     },
     "nl": {
         "The game accepted the stock command, but the slot shows {after} instead of {target} (it held {before}).": "Het spel heeft de voorraadopdracht geaccepteerd, maar het vak toont {after} in plaats van {target} (eerst {before}).",
@@ -737,8 +742,6 @@
         "{good}: moved {n} to {dest}.": "{good}: {n} verplaatst naar {dest}.",
         "Moved out of {src}: {n}.": "Verplaatst uit {src}: {n}.",
         "Empty {src}": "{src} leegmaken",
-        "Goods go to {dest} first, then to the nearest warehouse with room. Skip the ones you don't want to use.": "Goederen gaan eerst naar {dest}, daarna naar het dichtstbijzijnde magazijn met ruimte. Sla over wat je niet wilt gebruiken.",
-        "Goods go to the nearest warehouse with room first. Skip the ones you don't want to use.": "Goederen gaan eerst naar het dichtstbijzijnde magazijn met ruimte. Sla over wat je niet wilt gebruiken.",
         "Skip": "Overslaan",
         "STAYS IN {src}": "BLIJFT IN {src}",
         "{good}: {n}. No more space in the warehouses used here.": "{good}: {n}. Geen ruimte meer in de magazijnen die hier worden gebruikt.",
@@ -759,7 +762,10 @@
         "Empty This Warehouse": "Dit magazijn leegmaken",
         "Move everything out, to one or more of your other warehouses.": "Alles verplaatsen naar een of meer van je andere magazijnen.",
         "Copy Slot Setup": "Vakinstelling kopiëren",
-        "Set the empty slots here to the same goods as in {src}.": "Stel de lege vakken hier in op dezelfde goederen als in {src}."
+        "Set the empty slots here to the same goods as in {src}.": "Stel de lege vakken hier in op dezelfde goederen als in {src}.",
+        "Filled in this order: {list}. Skip the ones you don't want to use.": "Volgorde: {list}. Sla over wat je niet wilt gebruiken.",
+        "your chosen destination": "je gekozen bestemming",
+        "{km} km away": "{km} km ver"
     },
     "ja": {
         "The game accepted the stock command, but the slot shows {after} instead of {target} (it held {before}).": "ゲームは在庫コマンドを受け付けましたが、枠の表示は {target} ではなく {after} です（変更前は {before}）。",
@@ -864,8 +870,6 @@
         "{good}: moved {n} to {dest}.": "{good}：{n} を {dest} へ移動しました。",
         "Moved out of {src}: {n}.": "{src} から移動した量：{n}。",
         "Empty {src}": "{src} を空にする",
-        "Goods go to {dest} first, then to the nearest warehouse with room. Skip the ones you don't want to use.": "貨物はまず {dest} へ、次に空きのある最も近い倉庫へ移動します。使いたくない倉庫はスキップしてください。",
-        "Goods go to the nearest warehouse with room first. Skip the ones you don't want to use.": "貨物は空きのある最も近い倉庫から順に移動します。使いたくない倉庫はスキップしてください。",
         "Skip": "スキップ",
         "STAYS IN {src}": "{src} に残る貨物",
         "{good}: {n}. No more space in the warehouses used here.": "{good}：{n}。ここで使う倉庫にはもう空きがありません。",
@@ -886,7 +890,10 @@
         "Empty This Warehouse": "この倉庫を空にする",
         "Move everything out, to one or more of your other warehouses.": "すべての貨物を他の1つ以上の倉庫へ移動します。",
         "Copy Slot Setup": "枠設定をコピー",
-        "Set the empty slots here to the same goods as in {src}.": "ここの空の枠を {src} と同じ貨物に設定します。"
+        "Set the empty slots here to the same goods as in {src}.": "ここの空の枠を {src} と同じ貨物に設定します。",
+        "Filled in this order: {list}. Skip the ones you don't want to use.": "この順に入れます：{list}。使いたくない倉庫はスキップしてください。",
+        "your chosen destination": "選択した移動先",
+        "{km} km away": "距離 {km} km"
     },
     "ko": {
         "The game accepted the stock command, but the slot shows {after} instead of {target} (it held {before}).": "게임이 재고 명령을 받아들였지만 슬롯에 {target} 대신 {after}이(가) 표시됩니다(이전: {before}).",
@@ -991,8 +998,6 @@
         "{good}: moved {n} to {dest}.": "{good}: {n}을(를) {dest}(으)로 옮겼습니다.",
         "Moved out of {src}: {n}.": "{src}에서 옮긴 양: {n}.",
         "Empty {src}": "{src} 비우기",
-        "Goods go to {dest} first, then to the nearest warehouse with room. Skip the ones you don't want to use.": "화물은 먼저 {dest}(으)로, 그다음 공간이 있는 가장 가까운 창고로 갑니다. 사용하지 않을 창고는 건너뛰세요.",
-        "Goods go to the nearest warehouse with room first. Skip the ones you don't want to use.": "화물은 공간이 있는 가장 가까운 창고부터 갑니다. 사용하지 않을 창고는 건너뛰세요.",
         "Skip": "건너뛰기",
         "STAYS IN {src}": "{src}에 남는 화물",
         "{good}: {n}. No more space in the warehouses used here.": "{good}: {n}. 여기서 사용하는 창고에 남은 공간이 없습니다.",
@@ -1013,7 +1018,10 @@
         "Empty This Warehouse": "이 창고 비우기",
         "Move everything out, to one or more of your other warehouses.": "모든 화물을 다른 창고 한 곳 이상으로 옮깁니다.",
         "Copy Slot Setup": "슬롯 설정 복사",
-        "Set the empty slots here to the same goods as in {src}.": "여기의 빈 슬롯을 {src}와(과) 같은 화물로 설정합니다."
+        "Set the empty slots here to the same goods as in {src}.": "여기의 빈 슬롯을 {src}와(과) 같은 화물로 설정합니다.",
+        "Filled in this order: {list}. Skip the ones you don't want to use.": "채우는 순서: {list}. 사용하지 않을 창고는 건너뛰세요.",
+        "your chosen destination": "선택한 목적지",
+        "{km} km away": "{km} km 거리"
     },
     "pl": {
         "The game accepted the stock command, but the slot shows {after} instead of {target} (it held {before}).": "Gra przyjęła polecenie zapasów, ale slot pokazuje {after} zamiast {target} (wcześniej: {before}).",
@@ -1118,8 +1126,6 @@
         "{good}: moved {n} to {dest}.": "{good}: przeniesiono {n} do {dest}.",
         "Moved out of {src}: {n}.": "Przeniesiono z {src}: {n}.",
         "Empty {src}": "Opróżnij {src}",
-        "Goods go to {dest} first, then to the nearest warehouse with room. Skip the ones you don't want to use.": "Towary trafiają najpierw do {dest}, potem do najbliższego magazynu z wolnym miejscem. Pomiń te, których nie chcesz używać.",
-        "Goods go to the nearest warehouse with room first. Skip the ones you don't want to use.": "Towary trafiają najpierw do najbliższego magazynu z wolnym miejscem. Pomiń te, których nie chcesz używać.",
         "Skip": "Pomiń",
         "STAYS IN {src}": "ZOSTAJE W {src}",
         "{good}: {n}. No more space in the warehouses used here.": "{good}: {n}. Brak miejsca w używanych tu magazynach.",
@@ -1140,7 +1146,10 @@
         "Empty This Warehouse": "Opróżnij ten magazyn",
         "Move everything out, to one or more of your other warehouses.": "Przenieś wszystko do jednego lub kilku innych swoich magazynów.",
         "Copy Slot Setup": "Kopiuj ustawienia slotów",
-        "Set the empty slots here to the same goods as in {src}.": "Ustaw puste sloty na te same towary co w {src}."
+        "Set the empty slots here to the same goods as in {src}.": "Ustaw puste sloty na te same towary co w {src}.",
+        "Filled in this order: {list}. Skip the ones you don't want to use.": "Kolejność zapełniania: {list}. Pomiń te, których nie chcesz używać.",
+        "your chosen destination": "wybrany cel",
+        "{km} km away": "{km} km stąd"
     },
     "pt_BR": {
         "The game accepted the stock command, but the slot shows {after} instead of {target} (it held {before}).": "O jogo aceitou o comando de estoque, mas o slot mostra {after} em vez de {target} (antes: {before}).",
@@ -1245,8 +1254,6 @@
         "{good}: moved {n} to {dest}.": "{good}: {n} movidos para {dest}.",
         "Moved out of {src}: {n}.": "Movidos de {src}: {n}.",
         "Empty {src}": "Esvaziar {src}",
-        "Goods go to {dest} first, then to the nearest warehouse with room. Skip the ones you don't want to use.": "As cargas vão primeiro para {dest} e depois para o armazém mais próximo com espaço. Pule os que você não quer usar.",
-        "Goods go to the nearest warehouse with room first. Skip the ones you don't want to use.": "As cargas vão primeiro para o armazém mais próximo com espaço. Pule os que você não quer usar.",
         "Skip": "Pular",
         "STAYS IN {src}": "FICA EM {src}",
         "{good}: {n}. No more space in the warehouses used here.": "{good}: {n}. Não há mais espaço nos armazéns usados aqui.",
@@ -1267,7 +1274,10 @@
         "Empty This Warehouse": "Esvaziar este armazém",
         "Move everything out, to one or more of your other warehouses.": "Mover tudo para um ou mais dos seus outros armazéns.",
         "Copy Slot Setup": "Copiar configuração de slots",
-        "Set the empty slots here to the same goods as in {src}.": "Definir os slots vazios daqui para as mesmas cargas de {src}."
+        "Set the empty slots here to the same goods as in {src}.": "Definir os slots vazios daqui para as mesmas cargas de {src}.",
+        "Filled in this order: {list}. Skip the ones you don't want to use.": "Ordem de preenchimento: {list}. Pule os que você não quer usar.",
+        "your chosen destination": "o destino escolhido",
+        "{km} km away": "a {km} km"
     },
     "ru": {
         "The game accepted the stock command, but the slot shows {after} instead of {target} (it held {before}).": "Игра приняла команду запасов, но в ячейке {after} вместо {target} (было {before}).",
@@ -1372,8 +1382,6 @@
         "{good}: moved {n} to {dest}.": "{good}: перемещено {n} в {dest}.",
         "Moved out of {src}: {n}.": "Перемещено из {src}: {n}.",
         "Empty {src}": "Освободить {src}",
-        "Goods go to {dest} first, then to the nearest warehouse with room. Skip the ones you don't want to use.": "Грузы идут сначала в {dest}, затем на ближайший склад со свободным местом. Пропустите склады, которые не хотите использовать.",
-        "Goods go to the nearest warehouse with room first. Skip the ones you don't want to use.": "Грузы идут сначала на ближайший склад со свободным местом. Пропустите склады, которые не хотите использовать.",
         "Skip": "Пропустить",
         "STAYS IN {src}": "ОСТАЁТСЯ В {src}",
         "{good}: {n}. No more space in the warehouses used here.": "{good}: {n}. На используемых здесь складах больше нет места.",
@@ -1394,7 +1402,10 @@
         "Empty This Warehouse": "Освободить этот склад",
         "Move everything out, to one or more of your other warehouses.": "Переместить всё на один или несколько других ваших складов.",
         "Copy Slot Setup": "Копировать настройку ячеек",
-        "Set the empty slots here to the same goods as in {src}.": "Настроить пустые ячейки здесь на те же грузы, что и в {src}."
+        "Set the empty slots here to the same goods as in {src}.": "Настроить пустые ячейки здесь на те же грузы, что и в {src}.",
+        "Filled in this order: {list}. Skip the ones you don't want to use.": "Порядок заполнения: {list}. Пропустите склады, которые не хотите использовать.",
+        "your chosen destination": "выбранное место назначения",
+        "{km} km away": "{km} км отсюда"
     },
     "zh_CN": {
         "The game accepted the stock command, but the slot shows {after} instead of {target} (it held {before}).": "游戏接受了库存命令，但储位显示 {after}，而不是 {target}（原为 {before}）。",
@@ -1499,8 +1510,6 @@
         "{good}: moved {n} to {dest}.": "{good}：已转移 {n} 到 {dest}。",
         "Moved out of {src}: {n}.": "已从 {src} 转出：{n}。",
         "Empty {src}": "清空 {src}",
-        "Goods go to {dest} first, then to the nearest warehouse with room. Skip the ones you don't want to use.": "货物先送往 {dest}，再送往有空间的最近仓库。不想使用的仓库可以跳过。",
-        "Goods go to the nearest warehouse with room first. Skip the ones you don't want to use.": "货物先送往有空间的最近仓库。不想使用的仓库可以跳过。",
         "Skip": "跳过",
         "STAYS IN {src}": "留在 {src}",
         "{good}: {n}. No more space in the warehouses used here.": "{good}：{n}。这里使用的仓库已没有空间。",
@@ -1521,7 +1530,10 @@
         "Empty This Warehouse": "清空此仓库",
         "Move everything out, to one or more of your other warehouses.": "将所有货物转移到您的一个或多个其他仓库。",
         "Copy Slot Setup": "复制储位设置",
-        "Set the empty slots here to the same goods as in {src}.": "将这里的空储位设为与 {src} 相同的货物。"
+        "Set the empty slots here to the same goods as in {src}.": "将这里的空储位设为与 {src} 相同的货物。",
+        "Filled in this order: {list}. Skip the ones you don't want to use.": "按此顺序装入：{list}。不想使用的仓库可以跳过。",
+        "your chosen destination": "您选择的目的地",
+        "{km} km away": "距离 {km} 公里"
     },
     "zh_TW": {
         "The game accepted the stock command, but the slot shows {after} instead of {target} (it held {before}).": "遊戲接受了庫存指令，但儲位顯示 {after}，而不是 {target}（原為 {before}）。",
@@ -1626,8 +1638,6 @@
         "{good}: moved {n} to {dest}.": "{good}：已轉移 {n} 到 {dest}。",
         "Moved out of {src}: {n}.": "已從 {src} 轉出：{n}。",
         "Empty {src}": "清空 {src}",
-        "Goods go to {dest} first, then to the nearest warehouse with room. Skip the ones you don't want to use.": "貨物先送往 {dest}，再送往有空間的最近倉庫。不想使用的倉庫可以略過。",
-        "Goods go to the nearest warehouse with room first. Skip the ones you don't want to use.": "貨物先送往有空間的最近倉庫。不想使用的倉庫可以略過。",
         "Skip": "略過",
         "STAYS IN {src}": "留在 {src}",
         "{good}: {n}. No more space in the warehouses used here.": "{good}：{n}。這裡使用的倉庫已沒有空間。",
@@ -1648,6 +1658,9 @@
         "Empty This Warehouse": "清空此倉庫",
         "Move everything out, to one or more of your other warehouses.": "將所有貨物轉移到您的一個或多個其他倉庫。",
         "Copy Slot Setup": "複製儲位設定",
-        "Set the empty slots here to the same goods as in {src}.": "將這裡的空儲位設為與 {src} 相同的貨物。"
+        "Set the empty slots here to the same goods as in {src}.": "將這裡的空儲位設為與 {src} 相同的貨物。",
+        "Filled in this order: {list}. Skip the ones you don't want to use.": "依此順序裝入：{list}。不想使用的倉庫可以略過。",
+        "your chosen destination": "您選擇的目的地",
+        "{km} km away": "距離 {km} 公里"
     }
 }

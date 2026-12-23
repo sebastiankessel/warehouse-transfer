@@ -841,12 +841,22 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 				add(gap(1, 8), 8)
 			end
 			add(heading(tr("Empty {src}", { src = src.name })), LINE_H)
-			add(text(wrap(dst
-				and tr("Goods go to {dest} first, then to the nearest warehouse with room. Skip the ones you don't want to use.", { dest = dst.name })
-				or tr("Goods go to the nearest warehouse with room first. Skip the ones you don't want to use."), 104), MUTED), 2 * LINE_H)
+			local names = {}
+			for _i, leg in ipairs(plan.legs) do names[#names + 1] = leg.dst.name end
+			if #names > 0 then
+				local order = wrap(tr("Filled in this order: {list}. Skip the ones you don't want to use.", { list = table.concat(names, ", ") }), 104)
+				local _s, breaks = order:gsub("\n", "")
+				add(text(order, MUTED), (breaks + 1) * LINE_H)
+			end
 			add(gap(1, 10), 10)
-			for _i, leg in ipairs(plan.legs) do
-				local lines = { text(leg.dst.name, GREEN), gap(1, 4) }
+			for i, leg in ipairs(plan.legs) do
+				local why = {}
+				if leg.dst.entity == dstEntity then why[#why + 1] = tr("your chosen destination") end
+				local km = model.distanceKm(src.entity, leg.dst.entity)
+				if km then why[#why + 1] = tr("{km} km away", { km = string.format("%.1f", km) }) end
+				local lines = { text(i .. ". " .. leg.dst.name, GREEN) }
+				if #why > 0 then lines[#lines + 1] = text(table.concat(why, " · "), MUTED) end
+				lines[#lines + 1] = gap(1, 4)
 				for _j, g in ipairs(leg.plan.goods) do
 					if g.moved > 0 then
 						lines[#lines + 1] = withIcon(g.cargo, text(model.cargoName(g.cargo) .. ": " .. fmt(g.moved)))
@@ -855,7 +865,7 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 				panel({ hbox({
 					block({ size = { panelW - 180, -1 } }, vbox(lines)),
 					button(tr("Skip"), function() setSkip(leg.dst.entity, true) end, { width = 140, middle = true }),
-				}) }, math.max(BUTTON_H, LINE_H + 4 + leg.plan.moving * (ICON + 2)))
+				}) }, math.max(BUTTON_H, 2 * LINE_H + 4 + leg.plan.moving * (ICON + 2)))
 			end
 			if #plan.left > 0 or #stuck > 0 then
 				local lines = { text(tr("STAYS IN {src}", { src = src.name }), RED), gap(1, 4) }

@@ -3,11 +3,11 @@
 Newest first. The first release has no entry; entries start with the first version after it. The
 mod's name shows only vX.Y; the full vX.Y.Z goes here and in each description's changelog.
 
-## v1.2.0 (revision 31, not uploaded)
+## v1.2.0 (revision 32, not uploaded)
 
 - **Empty This Warehouse** moves everything out in one go, split across several warehouses if one can't
-  hold it all: the chosen destination first, then the nearest ones. A review shows where everything goes
-  and what stays, and each warehouse can be skipped. It never replaces the good in a slot.
+  hold it all: the chosen destination first, then the nearest ones. A review shows where everything goes,
+  by name and in fill order with the distance, and what stays, and each warehouse can be skipped. It never replaces the good in a slot.
 - **Copy Slot Setup** sets the destination's empty slots to the same goods as the source. Slots with
   goods in them never change, and the list of changes shows first.
 

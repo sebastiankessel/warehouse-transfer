@@ -256,6 +256,14 @@ function model.position(entity)
 	return nil
 end
 
+--- The straight distance between two warehouses in km, or nil.
+function model.distanceKm(a, b)
+	local ax, ay = model.position(a)
+	local bx, by = model.position(b)
+	if ax == nil or bx == nil then return nil end
+	return math.sqrt((ax - bx) ^ 2 + (ay - by) ^ 2) / 1000
+end
+
 --- The player's other warehouses, nearest to `entity` first (`first`, if given, before all). Without
 -- positions they are in name order.
 function model.nearestWarehouses(entity, first)
