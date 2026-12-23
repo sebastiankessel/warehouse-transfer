@@ -2,31 +2,25 @@
 
 Same style as Helicopter Maintenance, Line Manager Stats and Easy Platform Choices: blue gradient, Lato, amber bar,
 the Kesso247 logo bottom-left. They are in `src/kesso247_warehouse_transfer/_metadata/`. The shots show the
-screenshot scene below, in English, with revision 25 of the window.
+screenshot scene below, in English. The cover, `2.png` (goods list), `4.png` (statuses, slots), `6.png` and `7.png` show
+version 1.2.0; the other shots are from revisions 21 to 25, and those views have not changed.
 
 | Card | Title | Shots |
 | --- | --- | --- |
-| `0.png`, `1.png` | Warehouse Transfer (cover and first gallery image, the same card) | the window with South Depot chosen |
+| `0.png`, `1.png` | Warehouse Transfer (cover and first gallery image, the same card) | the window with South Depot chosen and the slot setup copied |
 | `2.png` | Pick the goods and amounts | the goods list with no destination yet; the North Depot warehouse window |
 | `3.png` | Choose where it goes | South Depot on the map while picking; the picking button and the warehouse list |
 | `4.png` | See what fits, and why not | every status; the warning before a slot is replaced; the chosen warehouse and its slots |
 | `5.png` | Review, then transfer | the review; the result; both depots after the transfer |
-| `6.png` | Empty a warehouse | a drawing: 1,000 Fuel split across two warehouses |
-| `7.png` | Copy a slot setup | a drawing: three slots copied to a new warehouse |
+| `6.png` | Empty a warehouse | the Empty This Warehouse button; its review with two warehouses |
+| `7.png` | Copy a slot setup | South Depot after Copy Slot Setup, with the amber slots |
 
-Seb's rule (2026-12-22): every version's cards show its features. `python3 tools/feature_cards.py` builds `6.png` and
-`7.png` and the summary on the cover. Those two are drawings because there are no shots of the new views yet.
-
-Shots to take next, in the screenshot scene, English, revision 33 or later:
-1. North to South with every amount filled in, nothing hovered: replaces the shots on the cover, `2.png` and `4.png`,
-   which still show the window without Empty This Warehouse and Copy Slot Setup.
-2. Empty This Warehouse, with at least two warehouses in the list: for `6.png`.
-3. After Copy Slot Setup, with the amber slots in view: for `7.png`.
+Seb's rule (2026-12-22): every version's cards show its features.
 
 The cover has a title, a summary, the shot and the logo, and no line of facts (Seb's rule for all his covers).
 
-The script that built these cards and the source shots are in the project's shared files, not in this repo yet.
-Don't run `tools/mod_images.py` as it is: it still builds the old cover without a screenshot, over `0.png` and `1.png`.
+`python3 tools/mod_images.py <screenshot dir> [font dir]` builds all eight. The source shots are in the project's shared
+files (`warehouse-transfer/images/assets/screenshots/`), not in this repo; `SHOT` in the script lists each file and crop.
 
 ## The screenshot scene
 
