@@ -11,6 +11,17 @@ screenshot scene below, in English, with revision 25 of the window.
 | `3.png` | Choose where it goes | South Depot on the map while picking; the picking button and the warehouse list |
 | `4.png` | See what fits, and why not | every status; the warning before a slot is replaced; the chosen warehouse and its slots |
 | `5.png` | Review, then transfer | the review; the result; both depots after the transfer |
+| `6.png` | Empty a warehouse | a drawing: 1,000 Fuel split across two warehouses |
+| `7.png` | Copy a slot setup | a drawing: three slots copied to a new warehouse |
+
+Seb's rule (2026-12-22): every version's cards show its features. `python3 tools/feature_cards.py` builds `6.png` and
+`7.png` and the summary on the cover. Those two are drawings because there are no shots of the new views yet.
+
+Shots to take next, in the screenshot scene, English, revision 33 or later:
+1. North to South with every amount filled in, nothing hovered: replaces the shots on the cover, `2.png` and `4.png`,
+   which still show the window without Empty This Warehouse and Copy Slot Setup.
+2. Empty This Warehouse, with at least two warehouses in the list: for `6.png`.
+3. After Copy Slot Setup, with the amber slots in view: for `7.png`.
 
 The cover has a title, a summary, the shot and the logo, and no line of facts (Seb's rule for all his covers).
 
