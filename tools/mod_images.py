@@ -1,36 +1,49 @@
 #!/usr/bin/env python3
-"""Builds the mod.io images, 1920x1080: _metadata/0.png (cover) and 1.png (first gallery image, same card).
-Same look as Helicopter Maintenance (Helicopter-Maintenance-Building/tools/mod_images.py), Line Manager Stats and
-Easy Platform Choices: blue diagonal gradient, Lato, white bold title, amber bar, light summary, a line of facts, and
-the Kesso247 logo bottom-left (24 px in).
-No screenshot yet: the title block sits on the left and the right side stays empty. When the in-game shot exists,
-save it as assets/screenshots/cover.png, set COVER_CROP to a 16:9 box, and rerun: the shot then shows as a rounded
-card on the right.
+"""Builds the mod.io images for Warehouse Transfer, 1920x1080: _metadata/0.png (cover), 1.png (first gallery
+image, the same card) and the feature cards 2.png to 7.png. Blue diagonal gradient, Lato, white bold title, amber bar,
+light text, in-game screenshots as rounded cards on the right, the Kesso247 logo bottom-left.
 Dev only, not shipped. Needs Pillow.
 
-Usage: python3 tools/mod_images.py [brand dir] [output dir]
-  brand dir   default ~/Development/kesso247-brand (fonts/Lato-*.ttf, logo/kesso247-logo@2x.png)
-  output dir  default src/kesso247_warehouse_transfer/_metadata
+Usage: python3 tools/mod_images.py <screenshot dir> [font dir]
+  screenshot dir  the shots listed in SHOT (docs/screenshots.md says where they are)
+  font dir        default ~/Development/kesso247-brand/fonts (Lato-Bold.ttf, Lato-Regular.ttf, Lato-Light.ttf)
+The logo is taken from the 3.png that is there now: its bottom-left corner is the same on every card.
 """
 import os, sys
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-BRAND = sys.argv[1] if len(sys.argv) > 1 else os.path.expanduser("~/Development/kesso247-brand")
-OUT = sys.argv[2] if len(sys.argv) > 2 else os.path.join(ROOT, "src/kesso247_warehouse_transfer/_metadata")
-COVER_SHOT = os.path.join(ROOT, "assets/screenshots/cover.png")
-COVER_CROP = None  # (left, top, right, bottom), 16:9; None = the whole shot
+SHOTS = sys.argv[1]
+FONTS = sys.argv[2] if len(sys.argv) > 2 else os.path.expanduser("~/Development/kesso247-brand/fonts")
+OUT = os.path.join(ROOT, "src/kesso247_warehouse_transfer/_metadata")
 W, H = 1920, 1080
 YELLOW = (240, 184, 64)
 SUB = (214, 226, 242)
 WHITE = (255, 255, 255)
-TITLE = ["Warehouse", "Transfer"]
-SUMMARY = "Move goods from one of your warehouses to another. See what fits, what doesn't, and why."
-FACTS = ["Script Mod", "Asks before it moves", "Safe to remove"]
+KICKER = "WAREHOUSE TRANSFER"
+
+# name: (file, crop box in the coordinates of a copy `width` px wide, width). Seb's shots of the harness scene:
+# s* from 2026-12-21 (revisions 21 to 25), v12_* from 2026-12-23 (version 1.2.0).
+SHOT = {
+    "dialog": ("v12_copy.png", (118, 82, 2163, 1594), 2184),   # the whole window, slot setup copied
+    "status": ("v12_copy.png", (150, 385, 1334, 1472), 2184),  # goods column with each good's status
+    "slots": ("v12_copy.png", (1418, 760, 2090, 1225), 2184),  # the slots of the chosen warehouse
+    "copy": ("v12_copy.png", (1412, 192, 2120, 1225), 2184),   # the destination column
+    "goods": ("v12_goods.png", (185, 270, 1412, 1351), 2324),  # goods column before a destination
+    "empty": ("v12_empty.png", (157, 121, 2336, 1191), 2576),  # the review of Empty This Warehouse
+    "button": ("v12_goods.png", (185, 270, 1412, 366), 2324),  # Empty This Warehouse
+    "replace": ("s3_replace.png", (68, 255, 770, 440), 1400),
+    "entry": ("s0_entry.png", (825, 25, 1355, 275), 1400),
+    "pickmap": ("s2_pickmap.png", (1018, 330, 1390, 620), 1400),
+    "picking": ("s2_pickmap.png", (640, 75, 995, 280), 1400),
+    "review": ("s4_review.png", (65, 40, 1277, 634), 1400),
+    "done": ("s6_done.png", (42, 35, 1242, 418), 1400),
+    "after": ("s5_after.png", (0, 300, 1400, 840), 1400),
+}
 
 
 def font(name, size):
-    return ImageFont.truetype(os.path.join(BRAND, "fonts", "Lato-" + name + ".ttf"), size)
+    return ImageFont.truetype(os.path.join(FONTS, "Lato-" + name + ".ttf"), size)
 
 
 def background():
@@ -44,17 +57,39 @@ def background():
     return bg
 
 
-def paste_card(bg, img, x, y, w, radius=14):
-    h = int(img.height * w / img.width)
-    img = img.resize((w, h), Image.LANCZOS)
-    shadow = Image.new("RGBA", (w + 60, h + 60), (0, 0, 0, 0))
-    ImageDraw.Draw(shadow).rounded_rectangle((30, 36, w + 30, h + 36), radius, fill=(0, 0, 0, 110))
+BG = background()
+
+
+def shot(name):
+    file, crop, width = SHOT[name]
+    img = Image.open(os.path.join(SHOTS, file)).convert("RGB")
+    k = img.width / width
+    return img.crop(tuple(int(v * k) for v in crop))
+
+
+def card(bg, name, x, y, w, maxh, radius=14):
+    """Paste the shot as a rounded card inside the box x, y, w, maxh, keeping its shape, centred across the box.
+    Returns the card's (x, y, w, h)."""
+    img = shot(name)
+    cw, ch = w, int(img.height * w / img.width)
+    if ch > maxh:
+        cw, ch = int(img.width * maxh / img.height), maxh
+    x += (w - cw) // 2
+    img = img.resize((cw, ch), Image.LANCZOS)
+    shadow = Image.new("RGBA", (cw + 60, ch + 60), (0, 0, 0, 0))
+    ImageDraw.Draw(shadow).rounded_rectangle((30, 36, cw + 30, ch + 36), radius, fill=(0, 0, 0, 110))
     shadow = shadow.filter(ImageFilter.GaussianBlur(14))
     bg.paste(shadow, (x - 30, y - 30), shadow)
-    mask = Image.new("L", (w, h), 0)
-    ImageDraw.Draw(mask).rounded_rectangle((0, 0, w - 1, h - 1), radius, fill=255)
+    mask = Image.new("L", (cw, ch), 0)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, cw - 1, ch - 1), radius, fill=255)
     bg.paste(img, (x, y), mask)
-    return h
+    return x, y, cw, ch
+
+
+def caption(d, text, x, y, w):
+    small = font("Regular", 28)
+    for j, line in enumerate(wrap(d, text, small, w)):
+        d.text((x, y + j * 36), line, font=small, fill=SUB)
 
 
 def wrap(draw, text, fnt, width):
@@ -70,38 +105,149 @@ def wrap(draw, text, fnt, width):
     return lines
 
 
+LOGO_BOX = (0, H - 130, 280, H)
+LOGO = Image.open(os.path.join(OUT, "3.png")).convert("RGB").crop(LOGO_BOX)
+
+
 def add_logo(bg):
-    logo = Image.open(os.path.join(BRAND, "logo", "kesso247-logo@2x.png")).convert("RGBA")
-    logo = logo.resize((220, 84), Image.LANCZOS)
-    bg.paste(logo, (24, H - 24 - 84), logo)
+    bg.paste(LOGO, LOGO_BOX[:2])
+
+
+def text_block(d, title_lines, body, y0=250, size=96, body_size=40):
+    if KICKER:
+        kick, x = font("Bold", 30), 118
+        for ch in KICKER:
+            d.text((x, y0 - 60), ch, font=kick, fill=YELLOW)
+            x += d.textlength(ch, font=kick) + 5
+    big = font("Bold", size)
+    y = y0
+    for t in title_lines:
+        d.text((118, y), t, font=big, fill=WHITE)
+        y += int(size * 1.17)
+    y += 20
+    d.rectangle((122, y, 252, y + 8), fill=YELLOW)
+    y += 56
+    fb = font("Light", body_size)
+    for para in body:
+        for line in wrap(d, para, fb, 700):
+            d.text((120, y), line, font=fb, fill=SUB)
+            y += int(body_size * 1.35)
+        y += 18
 
 
 def cover():
-    bg = background()
+    bg = BG.copy()
     d = ImageDraw.Draw(bg)
-    shot = os.path.exists(COVER_SHOT)
-    width = 700 if shot else 1000  # text width: narrower when the shot takes the right side
     big = font("Bold", 124)
-    d.text((118, 250), TITLE[0], font=big, fill=WHITE)
-    d.text((118, 390), TITLE[1], font=big, fill=WHITE)
+    d.text((118, 250), "Warehouse", font=big, fill=WHITE)
+    d.text((118, 390), "Transfer", font=big, fill=WHITE)
     d.rectangle((122, 572, 252, 580), fill=YELLOW)
     y = 630
     body = font("Light", 44)
-    for line in wrap(d, SUMMARY, body, width):
+    for line in wrap(d, "Move goods between your warehouses for free, or empty one in one go. "
+                     "See what fits, what doesn't, and why.", body, 720):
         d.text((120, y), line, font=body, fill=SUB)
         y += 58
-    facts = font("Regular", 30)
-    d.text((120, y + 34), "  \u00b7  ".join(FACTS), font=facts, fill=YELLOW)
-    if shot:
-        img = Image.open(COVER_SHOT).convert("RGB")
-        paste_card(bg, img.crop(COVER_CROP) if COVER_CROP else img, 940, 170, 920)
+    card(bg, "dialog", 940, 200, 920, 680)
     add_logo(bg)
     return bg
 
 
-img = cover()
-img.save(os.path.join(OUT, "0.png"), optimize=True)  # cover (mod grid)
-img.save(os.path.join(OUT, "1.png"), optimize=True)  # first gallery image
-for n in "01":
-    p = os.path.join(OUT, n + ".png")
-    print(n, Image.open(p).size, os.path.getsize(p))
+def goods_card():
+    bg = BG.copy()
+    d = ImageDraw.Draw(bg)
+    text_block(d, ["Pick the goods", "and amounts"], [
+        "Open a warehouse and press Transfer Stock to Another Warehouse, or use the warehouse icon at the top of "
+        "the screen.",
+        "Set an amount for each good, press All for the whole stock, or All goods to take everything."])
+    x, y, w, h = card(bg, "goods", 940, 110, 920, 600)
+    x, y, w, h = card(bg, "entry", 1210, y + h + 50, 520, 230)
+    caption(d, "The button in the warehouse window", x, y + h + 16, w)
+    add_logo(bg)
+    return bg
+
+
+def dest_card():
+    bg = BG.copy()
+    d = ImageDraw.Draw(bg)
+    text_block(d, ["Choose where", "it goes"], [
+        "Press Pick on map and click a warehouse, or choose it from the list of your warehouses.",
+        "Each warehouse in the list shows how many slots are free and how many of your goods fit fully."])
+    x, y, w, h = card(bg, "pickmap", 940, 110, 920, 560)  # noqa
+    x, y, w, h = card(bg, "picking", 1110, 110 + h + 40, 580, 260)
+    caption(d, "Picking: click a warehouse, or choose it from the list", x, y + h + 16, w)
+    add_logo(bg)
+    return bg
+
+
+def checks_card():
+    bg = BG.copy()
+    d = ImageDraw.Draw(bg)
+    text_block(d, ["See what fits,", "and why not"], [
+        "Every good says if it fits, fits only in part, or why it doesn't: no storage for it, every slot holds "
+        "another good, or no free space.",
+        "If only part fits, Move only sets the amount to what fits. To make room, you can replace a slot, "
+        "after a warning."])
+    x, y, w, h = card(bg, "status", 940, 90, 920, 560)
+    y2 = y + h + 44
+    x1, y1, w1, h1 = card(bg, "replace", 940, y2, 450, 230)
+    caption(d, "Replace a slot, with a warning", x1, y1 + h1 + 14, 450)
+    x1, y1, w1, h1 = card(bg, "slots", 1420, y2, 440, 230)
+    caption(d, "The chosen warehouse and its slots", x1, y1 + h1 + 14, max(w1, 1880 - x1))
+    add_logo(bg)
+    return bg
+
+
+def review_card():
+    bg = BG.copy()
+    d = ImageDraw.Draw(bg)
+    text_block(d, ["Review, then", "transfer"], [
+        "Review lists what will move and what won't. If only part fits, choose Transfer what fits or go back.",
+        "The goods arrive at once. If a step fails, the mod puts the amounts back and tells you."])
+    x, y, w, h = card(bg, "review", 940, 90, 920, 520)
+    y2 = y + h + 44
+    x1, y1, w1, h1 = card(bg, "done", 940, y2, 520, 260)
+    caption(d, "What moved", x1, y1 + h1 + 14, w1)
+    x1, y1, w1, h1 = card(bg, "after", 1490, y2, 370, 260)
+    caption(d, "Both depots after", x1, y1 + h1 + 14, w1)
+    add_logo(bg)
+    return bg
+
+
+def empty_card():
+    bg = BG.copy()
+    d = ImageDraw.Draw(bg)
+    text_block(d, ["Empty a", "warehouse"], [
+        "Press Empty This Warehouse to move everything out in one go. If one warehouse can't hold it all, the rest "
+        "goes to the next one.",
+        "The destination you chose fills first, then the nearest ones. Skip any you don't want to use."])
+    x, y, w, h = card(bg, "button", 940, 170, 920, 90)
+    x, y, w, h = card(bg, "empty", 940, y + h + 50, 920, 560)
+    caption(d, "The review: where everything goes, in order", x, y + h + 18, w)
+    add_logo(bg)
+    return bg
+
+
+def slots_card():
+    bg = BG.copy()
+    d = ImageDraw.Draw(bg)
+    text_block(d, ["Copy a", "slot setup"], [
+        "Press Copy Slot Setup to set the new warehouse's empty slots to the same goods as the old one.",
+        "Nothing changes until you confirm the transfer. Slots that already hold goods stay as they are."])
+    x, y, w, h = card(bg, "copy", 1040, 90, 720, 820)
+    caption(d, "Slots in amber will change with the transfer", x, y + h + 18, 720)
+    add_logo(bg)
+    return bg
+
+
+def main():
+    img = cover()
+    img.save(os.path.join(OUT, "0.png"))  # cover (mod grid)
+    img.save(os.path.join(OUT, "1.png"))  # first gallery image
+    cards = (goods_card, dest_card, checks_card, review_card, empty_card, slots_card)
+    for n, make in enumerate(cards, 2):
+        make().save(os.path.join(OUT, f"{n}.png"))
+
+
+if __name__ == "__main__":
+    main()
