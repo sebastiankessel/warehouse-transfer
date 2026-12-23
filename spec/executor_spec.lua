@@ -416,3 +416,118 @@ describe("executor reads a slot again when the first read is off", function()
 		assert.is_true(found)
 	end)
 end)
+
+describe("executor.runAll", function()
+	local pending = require("kesso247_warehouse_transfer::/warehouse_transfer/pending.lua")
+	local src, a, b, store
+	before_each(function()
+		pending.items = {}
+		src = S.warehouse(1, { S.slot(0, { fixed = FUEL, capacity = 1000, counts = { [FUEL] = 1000 } }) })
+		a = S.warehouse(2, { S.slot(0, { fixed = FUEL, capacity = 500 }) })
+		b = S.warehouse(3, { S.slot(0, { fixed = FUEL, capacity = 500 }) })
+		store = { [1] = { [0] = { fixed = FUEL, n = { [FUEL] = 1000 } } }, [2] = { [0] = { fixed = FUEL, n = {} } },
+			[3] = { [0] = { fixed = FUEL, n = {} } } }
+	end)
+	local function runAll(deps)
+		local summary, seen = nil, {}
+		executor.runAll(planner.planEmpty(src, { a, b }).legs, src, deps,
+			function(results) seen[#seen + 1] = #results end, function(s) summary = s end)
+		return summary, seen
+	end
+
+	it("moves a good to one warehouse after the other, and names each", function()
+		local s, seen = runAll((fakeGame(store)))
+		assert.equal(0, store[1][0].n[FUEL])
+		assert.equal(500, store[2][0].n[FUEL])
+		assert.equal(500, store[3][0].n[FUEL])
+		assert.equal(2, #s.results)
+		assert.equal("W2", s.results[1].dst.name)
+		assert.equal("W3", s.results[2].dst.name)
+		assert.same({ 1, 2 }, seen)
+	end)
+
+	it("goes on when one warehouse fails, and keeps those goods in the source", function()
+		local deps = fakeGame(store)
+		local make = deps.makeSet
+		function deps.makeSet(sl, ...) if sl == 2 then error("no") end return make(sl, ...) end
+		local s = runAll(deps)
+		assert.is_false(s.results[1].ok)
+		assert.is_true(s.results[2].ok)
+		assert.equal(500, store[1][0].n[FUEL])
+		assert.equal(500, store[3][0].n[FUEL])
+	end)
+
+	it("holds the source's amounts of every leg while paused, so its 0 start is kept", function()
+		local logs, have = {}, {}
+		local deps = fakeGame(store, { logs = logs })
+		function deps.makeLogEntry(entity, entries)
+			for _, e in ipairs(entries) do have[entity .. e[1]] = 1 end
+			return { kind = "log", entity = entity, entries = entries }
+		end
+		function deps.logEntries(entity, name) return have[entity .. name] or 0 end
+		function deps.gameTime() return 1000 end
+		deps.hold = pending.add
+		runAll(deps)
+		for _, l in ipairs(logs) do assert.equal(0, l.entries[1][2]) end -- only 0 starts so far
+		assert.equal(4, pending.count())
+		pending.flush(function() return 1200 end)
+		local out = 0
+		for _, l in ipairs(logs) do if l.entity == 1 then out = out + l.entries[1][2] end end
+		assert.equal(1000, out)
+	end)
+end)
+
+describe("executor.runWithSlots", function()
+	local changes = { { stockId = 0, to = GRAIN }, { stockId = 1, from = OIL, to = FUEL } }
+	local store
+	before_each(function() store = { [2] = { [0] = { n = {} }, [1] = { fixed = OIL, n = {} } } } end)
+	local function go(deps, results, onRun)
+		local ran, summary = false, nil
+		executor.runWithSlots(changes, S.warehouse(2, {}), deps, function(finish)
+			ran = true
+			if onRun then onRun() end
+			finish({ results = results })
+		end, function(s) summary = s end)
+		return ran, summary
+	end
+
+	it("sets the slots, then runs the transfer", function()
+		local ran, s = go((fakeGame(store)), { { cargo = GRAIN, ok = true, moved = 5 } }, function()
+			assert.equal(GRAIN, store[2][0].fixed)
+			assert.equal(FUEL, store[2][1].fixed)
+		end)
+		assert.is_true(ran)
+		assert.same({ ok = true, count = 2, notRestored = {} }, s.slots)
+	end)
+
+	it("keeps the slots when there are no goods to move", function()
+		local _, s = go((fakeGame(store)), {})
+		assert.is_true(s.slots.ok)
+		assert.equal(FUEL, store[2][1].fixed)
+	end)
+
+	it("puts every slot back and moves nothing when one can't be set", function()
+		local ran, s = go((fakeGame(store, { refuse = function(_, n) return n == 2 end })), {})
+		assert.is_false(ran)
+		assert.is_nil(store[2][0].fixed)
+		assert.equal(OIL, store[2][1].fixed)
+		assert.is_false(s.slots.ok)
+		assert.equal("lock_refused", s.slots.problem)
+		assert.equal(1, s.slots.stockId)
+		assert.same({}, s.slots.notRestored)
+	end)
+
+	it("puts the slots back when no good moved", function()
+		local _, s = go((fakeGame(store)), { { cargo = GRAIN, ok = false, moved = 0 } })
+		assert.is_false(s.slots.ok)
+		assert.is_nil(store[2][0].fixed)
+		assert.equal(OIL, store[2][1].fixed)
+	end)
+
+	it("never clears a slot that holds goods, and says which one it left", function()
+		local _, s = go((fakeGame(store)), { { cargo = GRAIN, ok = false, moved = 0 } }, function() store[2][0].n[GRAIN] = 3 end)
+		assert.same({ 0 }, s.slots.notRestored)
+		assert.equal(3, store[2][0].n[GRAIN])
+		assert.equal(OIL, store[2][1].fixed)
+	end)
+end)

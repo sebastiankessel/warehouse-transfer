@@ -58,6 +58,8 @@ function executor.gameDeps()
 			return api.cmd.debug.makeStockSetCargoAmountCmd(stockList, stockId, amount, cargo)
 		end,
 		makeLock = function(stockList, stockId, cargo)
+			-- without a good the slot is not set to anything any more (the harness does the same in game)
+			if cargo == nil then return api.cmd.makeStockListSetStocksCargoTypeCmd(stockList, { stockId }) end
 			return api.cmd.makeStockListSetStocksCargoTypeCmd(stockList, { stockId }, cargo)
 		end,
 		count = model.countFor,
@@ -373,8 +375,9 @@ local function addCounters(deps, src, dst, result, started, done)
 end
 
 --- Runs the whole plan. `onProgress(results)` after each good, `onDone(summary)` at the end, with
--- summary = { results, moneyBefore, moneyAfter }.
-function executor.run(plan, src, dst, deps, onProgress, onDone)
+-- summary = { results, moneyBefore, moneyAfter }. `sourceStart`: when the source's totals were started
+-- by an earlier run of the same transfer (runAll); returned as summary.sourceStart.
+function executor.run(plan, src, dst, deps, onProgress, onDone, sourceStart)
 	deps = deps or executor.gameDeps()
 	local results = {}
 	local summary = { results = results, moneyBefore = deps.balance() }
@@ -390,13 +393,14 @@ function executor.run(plan, src, dst, deps, onProgress, onDone)
 		end
 	end
 
-	local started = {} -- side -> game time of its 0 start (startCounters)
+	local started = { source = sourceStart } -- side -> game time of its 0 start (startCounters)
 	local i = 0
 	local function nextGood()
 		i = i + 1
 		local g = todo[i]
 		if g == nil then
 			summary.moneyAfter = deps.balance()
+			summary.sourceStart = started.source
 			local parts = {}
 			for _j, r in ipairs(results) do
 				parts[#parts + 1] = string.format("cargo %s %s", tostring(r.cargo),
@@ -420,6 +424,106 @@ function executor.run(plan, src, dst, deps, onProgress, onDone)
 	for _i, g in ipairs(todo) do cargos[#cargos + 1] = g.cargo end
 	if #todo == 0 then nextGood() return end
 	startCounters(deps, src, dst, cargos, started, nextGood)
+end
+
+--- Runs the legs of planner.planEmpty one after the other. `onProgress(results)` after each good,
+-- `onDone({ results })` at the end; each result also has dst = the warehouse the good went to. A good
+-- that fails in one leg stays in the source, and the next legs still run.
+function executor.runAll(legs, src, deps, onProgress, onDone)
+	deps = deps or executor.gameDeps()
+	local all = {}
+	local sourceStart
+	local i = 0
+	local function nextLeg()
+		i = i + 1
+		local leg = legs[i]
+		if leg == nil then onDone({ results = all }) return end
+		local before = #all
+		local function collect(results)
+			for j = #all - before + 1, #results do
+				results[j].dst = { entity = leg.dst.entity, name = leg.dst.name }
+				all[#all + 1] = results[j]
+			end
+		end
+		executor.run(leg.plan, src, leg.dst, deps, function(results)
+			collect(results)
+			if onProgress then onProgress(all) end
+		end, function(summary)
+			collect(summary.results)
+			sourceStart = summary.sourceStart
+			nextLeg()
+		end, sourceStart)
+	end
+	nextLeg()
+end
+
+--- Sets one empty slot to a good, or to none (nil). `done(problem)`, nil when it worked.
+local function setSlot(deps, stockList, stockId, cargo, done)
+	if deps.countAll(stockList, stockId) ~= 0 then done("slot_not_empty") return end
+	send(deps, function() return deps.makeLock(stockList, stockId, cargo) end, function(ok, problem)
+		if not ok then done("lock_" .. tostring(problem)) return end
+		if deps.fixed(stockList, stockId) ~= cargo then done("lock_no_effect") return end
+		done(nil)
+	end)
+end
+
+--- Copies a slot setup (planner.planSlots, changes) and runs a transfer as one step: all or nothing.
+-- `run(finish)` is the transfer; it calls finish(summary). If a slot can't be set, the transfer does not
+-- run; if the transfer moves none of its goods, the slots go back too. When some goods moved, the slots
+-- stay, since the goods are in them. `onDone(summary)` with summary.slots =
+-- { ok, count, problem, stockId, notRestored = { stockId, ... } } when there were changes.
+function executor.runWithSlots(changes, dst, deps, run, onDone)
+	if #changes == 0 then run(onDone) return end
+	deps = deps or executor.gameDeps()
+	local done = {}
+	local function restore(summary)
+		local steps = {}
+		for i = #done, 1, -1 do
+			local c = done[i]
+			steps[#steps + 1] = function(nextStep)
+				setSlot(deps, dst.stockList, c.stockId, c.from, function(problem)
+					if problem then
+						summary.slots.notRestored[#summary.slots.notRestored + 1] = c.stockId
+						log.info(string.format("slot %d of %s could not be set back: %s", c.stockId, tostring(dst.name), problem))
+					end
+					nextStep(true)
+				end)
+			end
+		end
+		chain(steps, function() onDone(summary) end)
+	end
+	local steps = {}
+	local failedAt
+	for _i, c in ipairs(changes) do
+		steps[#steps + 1] = function(nextStep)
+			setSlot(deps, dst.stockList, c.stockId, c.to, function(problem)
+				if problem then
+					failedAt = c.stockId
+					nextStep(false, problem)
+					return
+				end
+				done[#done + 1] = c
+				nextStep(true)
+			end)
+		end
+	end
+	chain(steps, function(ok, problem)
+		log.info(string.format("slot setup of %s: %s", tostring(dst.name),
+			ok and (#done .. " slot(s) set") or ("slot " .. tostring(failedAt) .. " failed (" .. tostring(problem) .. "), going back")))
+		if not ok then
+			restore({ results = {}, slots = { ok = false, count = 0, problem = problem, stockId = failedAt, notRestored = {} } })
+			return
+		end
+		run(function(summary)
+			local moved = #summary.results == 0
+			for _i, r in ipairs(summary.results) do
+				-- an undo that failed can leave goods in the slots: moved is nil then
+				if r.ok or r.moved == nil then moved = true end
+			end
+			summary.slots = { ok = moved, count = moved and #done or 0, notRestored = {} }
+			if moved then onDone(summary) else restore(summary) end
+		end)
+	end)
 end
 
 return executor

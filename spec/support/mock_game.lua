@@ -2,7 +2,7 @@
 -- mock.reset() builds an empty world and installs the globals `api`, `_` and `ug_require`.
 local mock = {}
 
-local CT = { WAREHOUSE = 78, STOCK_LIST = 9, PLAYER_OWNED = 3 }
+local CT = { WAREHOUSE = 78, STOCK_LIST = 9, PLAYER_OWNED = 3, CONSTRUCTION = 13 }
 local CARGO = { [1] = "grain", [10] = "fuel", [11] = "crude_oil", [12] = "coal", [20] = "tools", [21] = "machines" }
 
 local CLASS = { grain = "BULK", coal = "BULK", fuel = "LIQUID", crude_oil = "LIQUID", tools = "GOODS", machines = "FLATBED" }
@@ -102,7 +102,8 @@ function mock.reset()
 end
 
 --- Adds a warehouse. slots: { {fixed=, holds=, mixed=, capacity=, n = {cargo -> units}} }.
-function mock.warehouse(entity, name, slots, owner)
+-- x, y: its place on the map (optional).
+function mock.warehouse(entity, name, slots, owner, x, y)
 	local world = mock.world
 	local stocks, store = {}, {}
 	for i, s in ipairs(slots) do
@@ -123,6 +124,12 @@ function mock.warehouse(entity, name, slots, owner)
 		[CT.STOCK_LIST] = { stocks = stocks },
 		[CT.PLAYER_OWNED] = { player = owner or 7 },
 	}
+	if x then -- on the map: a column-major matrix, the position in 13 and 14 (seen in game)
+		local transf = {}
+		for i = 1, 16 do transf[i] = 0 end
+		transf[13], transf[14] = x, y or 0
+		world.components[entity + 1] = { [CT.CONSTRUCTION] = { transf = transf } }
+	end
 	world.names[entity] = name
 	world.store[entity] = store
 end

@@ -247,6 +247,47 @@ function model.ownedWarehouses()
 	return out
 end
 
+--- Where a warehouse stands on the map: x, y, or nil.
+function model.position(entity)
+	local w = component(entity, "WAREHOUSE")
+	local con = w and component(w.construction, "CONSTRUCTION")
+	local ok, x, y = pcall(function() return con.transf[13], con.transf[14] end)
+	if ok and type(x) == "number" and type(y) == "number" then return x, y end
+	return nil
+end
+
+--- The straight distance between two warehouses in km, or nil.
+function model.distanceKm(a, b)
+	local ax, ay = model.position(a)
+	local bx, by = model.position(b)
+	if ax == nil or bx == nil then return nil end
+	return math.sqrt((ax - bx) ^ 2 + (ay - by) ^ 2) / 1000
+end
+
+--- The player's other warehouses, nearest to `entity` first (`first`, if given, before all). Without
+-- positions they are in name order.
+function model.nearestWarehouses(entity, first)
+	local x, y = model.position(entity)
+	local list = {}
+	for _i, e in ipairs(model.ownedWarehouses()) do
+		if e ~= entity then
+			local ex, ey = model.position(e)
+			local far = math.huge
+			if x and ex then far = (ex - x) ^ 2 + (ey - y) ^ 2 else log.once("no map position for a warehouse; it goes last") end
+			if e == first then far = -1 end
+			list[#list + 1] = { entity = e, far = far, name = (model.entityName(e) or ""):lower() }
+		end
+	end
+	table.sort(list, function(a, b)
+		if a.far ~= b.far then return a.far < b.far end
+		if a.name ~= b.name then return a.name < b.name end
+		return a.entity < b.entity
+	end)
+	local out = {}
+	for i, item in ipairs(list) do out[i] = item.entity end
+	return out
+end
+
 --- The warehouse an entity stands for: the warehouse itself, or the warehouse whose construction
 -- it is. nil otherwise.
 function model.resolveWarehouse(entity)

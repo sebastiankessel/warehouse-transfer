@@ -175,3 +175,31 @@ spaces) and at the right width in Russian.
 - [ ] W3. Russian: long lines use the full width of the column.
 - [ ] W4. The warehouse list: "slots free · fit fully" stays inside its button in every language checked.
 - [ ] W5. English looks the same as in revision 25.
+
+## Revision 33 checks (version 1.2.0)
+
+New: Empty This Warehouse and Copy Slot Setup. Use a copy of a save. Seb approved the release on 2026-12-22;
+the single checks were not reported back, so they are not ticked.
+
+Copy Slot Setup:
+- [ ] X1. Choose a source and a new, empty warehouse. Press Copy Slot Setup: the slots show in amber with
+      their new goods. The warehouse's own window still shows the old setup.
+- [ ] X2. Press Cancel, or "Don't copy slot setup": the warehouse's own window still shows the old setup.
+- [ ] X3. Copy again, Review transfer: "Slots that change" lists every slot. Transfer: the slots are set and
+      the goods are in them.
+- [ ] X4. The same with all amounts at 0: the review asks about the slots only, and Copy slots sets them.
+- [ ] X5. A destination with goods in some slots: those slots don't change. An empty slot that was set to
+      another good shows as "change from ... (empty) to ...".
+- [ ] X6. Copy, then Empty This Warehouse: that review lists the slots too.
+
+Empty This Warehouse:
+- [ ] Y1. A source with more of a good than one warehouse can take: the review splits it, nearest warehouse
+      first. After Transfer, the amounts in each warehouse match the review.
+- [ ] Y2. Choose a destination first, then Empty This Warehouse: that warehouse is number 1,
+      marked "your chosen destination". The line above the list names all of them in order, and the distances
+      look right on the map.
+- [ ] Y3. Skip a warehouse: its goods go elsewhere or stay. Use again brings it back.
+- [ ] Y4. Goods that fit nowhere are under "Stays in ..." with the reason.
+- [ ] Y5. Do Y1 while paused, then unpause: the Warehouse tab's Incoming and Outgoing show the amounts, also
+      for a good that went to two warehouses.
+- [ ] Y6. The new buttons and both new views fit inside the window, with nothing cut off.
