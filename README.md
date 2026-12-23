@@ -5,7 +5,7 @@ It checks that the destination has a slot for each good, that the slot is free o
 good, and that there is space. It shows what fits, what doesn't and why, and asks before it moves
 anything. It can also empty a warehouse into several others, and copy a slot setup.
 
-Status: version 1.2 (revision 33), not checked in the game yet. See `docs/testing.md` for the in-game checks.
+Status: version 1.2 (revision 33). See `docs/testing.md` for the in-game checks.
 
 ## Layout
 

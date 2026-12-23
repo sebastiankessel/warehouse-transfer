@@ -3,7 +3,7 @@
 Newest first. The first release has no entry; entries start with the first version after it. The
 mod's name shows only vX.Y; the full vX.Y.Z goes here and in each description's changelog.
 
-## v1.2.0 (revision 33, not uploaded)
+## v1.2.0 (revision 33, uploaded 2026-12-22)
 
 - **Empty This Warehouse** moves everything out in one go, split across several warehouses if one can't
   hold it all: the chosen destination first, then the nearest ones. A review shows where everything goes,
@@ -12,7 +12,7 @@ mod's name shows only vX.Y; the full vX.Y.Z goes here and in each description's 
   transfer: the window shows the new setup in amber, and nothing changes until the review is confirmed.
   If the transfer then moves nothing, the slots go back. Slots with goods in them never change.
 
-## v1.1.0 (revisions 29 and 30, uploaded by 2026-12-23)
+## v1.1.0 (revisions 29 and 30, uploaded by 2026-12-22)
 
 - The button at the top of the screen shows an icon, a warehouse with an arrow, instead of the word
   Transfer. Hover over it to see what it does.

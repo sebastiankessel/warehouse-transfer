@@ -178,7 +178,8 @@ spaces) and at the right width in Russian.
 
 ## Revision 33 checks (version 1.2.0)
 
-New: Empty This Warehouse and Copy Slot Setup. Neither has run in the game yet. Use a copy of a save.
+New: Empty This Warehouse and Copy Slot Setup. Use a copy of a save. Seb approved the release on 2026-12-22;
+the single checks were not reported back, so they are not ticked.
 
 Copy Slot Setup:
 - [ ] X1. Choose a source and a new, empty warehouse. Press Copy Slot Setup: the slots show in amber with
