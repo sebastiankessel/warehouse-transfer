@@ -416,3 +416,88 @@ describe("executor reads a slot again when the first read is off", function()
 		assert.is_true(found)
 	end)
 end)
+
+describe("executor.runAll", function()
+	local pending = require("kesso247_warehouse_transfer::/warehouse_transfer/pending.lua")
+	local src, a, b, store
+	before_each(function()
+		pending.items = {}
+		src = S.warehouse(1, { S.slot(0, { fixed = FUEL, capacity = 1000, counts = { [FUEL] = 1000 } }) })
+		a = S.warehouse(2, { S.slot(0, { fixed = FUEL, capacity = 500 }) })
+		b = S.warehouse(3, { S.slot(0, { fixed = FUEL, capacity = 500 }) })
+		store = { [1] = { [0] = { fixed = FUEL, n = { [FUEL] = 1000 } } }, [2] = { [0] = { fixed = FUEL, n = {} } },
+			[3] = { [0] = { fixed = FUEL, n = {} } } }
+	end)
+	local function runAll(deps)
+		local summary, seen = nil, {}
+		executor.runAll(planner.planEmpty(src, { a, b }).legs, src, deps,
+			function(results) seen[#seen + 1] = #results end, function(s) summary = s end)
+		return summary, seen
+	end
+
+	it("moves a good to one warehouse after the other, and names each", function()
+		local s, seen = runAll((fakeGame(store)))
+		assert.equal(0, store[1][0].n[FUEL])
+		assert.equal(500, store[2][0].n[FUEL])
+		assert.equal(500, store[3][0].n[FUEL])
+		assert.equal(2, #s.results)
+		assert.equal("W2", s.results[1].dst.name)
+		assert.equal("W3", s.results[2].dst.name)
+		assert.same({ 1, 2 }, seen)
+	end)
+
+	it("goes on when one warehouse fails, and keeps those goods in the source", function()
+		local deps = fakeGame(store)
+		local make = deps.makeSet
+		function deps.makeSet(sl, ...) if sl == 2 then error("no") end return make(sl, ...) end
+		local s = runAll(deps)
+		assert.is_false(s.results[1].ok)
+		assert.is_true(s.results[2].ok)
+		assert.equal(500, store[1][0].n[FUEL])
+		assert.equal(500, store[3][0].n[FUEL])
+	end)
+
+	it("holds the source's amounts of every leg while paused, so its 0 start is kept", function()
+		local logs, have = {}, {}
+		local deps = fakeGame(store, { logs = logs })
+		function deps.makeLogEntry(entity, entries)
+			for _, e in ipairs(entries) do have[entity .. e[1]] = 1 end
+			return { kind = "log", entity = entity, entries = entries }
+		end
+		function deps.logEntries(entity, name) return have[entity .. name] or 0 end
+		function deps.gameTime() return 1000 end
+		deps.hold = pending.add
+		runAll(deps)
+		for _, l in ipairs(logs) do assert.equal(0, l.entries[1][2]) end -- only 0 starts so far
+		assert.equal(4, pending.count())
+		pending.flush(function() return 1200 end)
+		local out = 0
+		for _, l in ipairs(logs) do if l.entity == 1 then out = out + l.entries[1][2] end end
+		assert.equal(1000, out)
+	end)
+end)
+
+describe("executor.setSlots", function()
+	it("sets empty slots, skips one that filled up, and goes on", function()
+		local store = { [2] = { [0] = { n = {} }, [1] = { n = { [OIL] = 3 } }, [2] = { fixed = OIL, n = {} } } }
+		local results
+		executor.setSlots({ { stockId = 0, to = GRAIN }, { stockId = 1, to = FUEL }, { stockId = 2, from = OIL, to = FUEL } },
+			S.warehouse(2, {}), (fakeGame(store)), function(r) results = r end)
+		assert.equal(GRAIN, store[2][0].fixed)
+		assert.equal(3, store[2][1].n[OIL])
+		assert.equal(FUEL, store[2][2].fixed)
+		assert.is_true(results[1].ok)
+		assert.equal("slot_not_empty", results[2].problem)
+		assert.is_true(results[3].ok)
+	end)
+
+	it("reports a refused or ignored command", function()
+		local store = { [2] = { [0] = { n = {} }, [1] = { n = {} } } }
+		local results
+		executor.setSlots({ { stockId = 0, to = GRAIN }, { stockId = 1, to = FUEL } }, S.warehouse(2, {}),
+			(fakeGame(store, { refuse = function(_, n) return n == 1 end, noEffect = function(_, n) return n == 2 end })),
+			function(r) results = r end)
+		assert.equal("lock_refused", results[1].problem)
+		assert.equal("lock_no_effect", results[2].problem)
+	end)
+end)

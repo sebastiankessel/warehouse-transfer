@@ -260,6 +260,126 @@ function planner.same(a, b)
 	return true
 end
 
+-- Why a good stays, the most useful reason last: a warehouse that is only full says more than one
+-- that can't store the good at all.
+local STAY_RANK = { no_storage = 1, mixed_only = 1, occupied = 2, full = 3, partial = 3 }
+local STAY_REASON = { "no_storage", "occupied", "full" }
+
+--- Plans moving everything out of `src` into the warehouses `dsts`, in their order: each one takes what
+-- it can, and the next one gets the rest. Slots set to or holding another good are never used.
+-- Returns { legs = { {dst, plan} }, moved (units), left = { {cargo, amount, reason} } } with reason
+-- "no_storage", "occupied" or "full". Goods in shared slots are not in it (sourceGoods().stuck).
+function planner.planEmpty(src, dsts)
+	local rest = {}
+	for k, v in pairs(src) do rest[k] = v end
+	rest.slots = {}
+	for i, slot in ipairs(src.slots) do
+		local copy = {}
+		for k, v in pairs(slot) do copy[k] = v end
+		copy.counts = {}
+		for cargo, n in pairs(slot.counts or {}) do copy.counts[cargo] = n end
+		rest.slots[i] = copy
+	end
+	local result = { legs = {}, moved = 0, left = {} }
+	local rank = {}
+	for _i, dst in ipairs(dsts) do
+		local requests = {}
+		for _j, g in ipairs(planner.sourceGoods(rest).goods) do requests[#requests + 1] = { cargo = g.cargo, amount = g.amount } end
+		if #requests == 0 then break end
+		local plan = planner.plan(rest, dst, requests)
+		for _j, g in ipairs(plan.goods) do
+			rank[g.cargo] = math.max(rank[g.cargo] or 1, STAY_RANK[g.reason] or 1)
+			result.moved = result.moved + g.moved
+			for _k, d in ipairs(g.debits) do
+				for _l, slot in ipairs(rest.slots) do
+					if slot.stockId == d.stockId then
+						slot.counts[g.cargo] = countOf(slot, g.cargo) - d.take
+						slot.count = slot.count - d.take
+					end
+				end
+			end
+		end
+		if plan.moving > 0 then result.legs[#result.legs + 1] = { dst = dst, plan = plan } end
+	end
+	for _i, g in ipairs(planner.sourceGoods(rest).goods) do
+		result.left[#result.left + 1] = { cargo = g.cargo, amount = g.amount, reason = STAY_REASON[rank[g.cargo] or 1] }
+	end
+	return result
+end
+
+--- Whether two results of planEmpty move the same amounts to the same warehouses.
+function planner.sameEmpty(a, b)
+	if #a.legs ~= #b.legs then return false end
+	for i, leg in ipairs(a.legs) do
+		if leg.dst.entity ~= b.legs[i].dst.entity or not planner.same(leg.plan, b.legs[i].plan) then return false end
+	end
+	return true
+end
+
+--- The good a slot is set up for: the one it is set to, or the only one it holds. An empty slot that
+-- isn't set has none.
+local function setupGood(slot)
+	if slot.mixed then return nil end
+	if slot.fixed then return slot.fixed end
+	if slot.count > 0 then return planner.slotGood(slot) end
+	return nil
+end
+
+--- Plans setting the empty slots of `dst` like the slots of `src`. A slot of `dst` that already is for a
+-- good the source has a slot for counts for it, and stays. Slots with goods in them never change.
+-- Returns { changes = { {stockId, from (cargo id or nil), to} }, missing = { {cargo, slots} }, wanted }:
+-- missing = goods with fewer slots than in the source, because no empty slot can take them.
+function planner.planSlots(src, dst)
+	local result = { changes = {}, missing = {}, wanted = 0 }
+	local used, open = {}, {}
+	for _i, slot in ipairs(src.slots) do
+		local cargo = setupGood(slot)
+		if cargo then
+			result.wanted = result.wanted + 1
+			local found = false
+			for _j, d in ipairs(dst.slots) do
+				if not found and not used[d.stockId] and setupGood(d) == cargo then
+					used[d.stockId] = true
+					found = true
+				end
+			end
+			if not found then open[#open + 1] = { cargo = cargo, class = slot.class } end
+		end
+	end
+	local missing = {}
+	for _i, want in ipairs(open) do
+		-- a slot of the same class first (a good can have several), then one that isn't set to anything
+		local best, bestScore
+		for _j, d in ipairs(dst.slots) do
+			if not d.mixed and d.count == 0 and not used[d.stockId] and accepts(d, want.cargo) then
+				local score = (d.class == want.class and 2 or 0) + (d.fixed == nil and 1 or 0)
+				if best == nil or score > bestScore then best, bestScore = d, score end
+			end
+		end
+		if best then
+			used[best.stockId] = true
+			result.changes[#result.changes + 1] = { stockId = best.stockId, from = best.fixed, to = want.cargo }
+		elseif missing[want.cargo] then
+			missing[want.cargo].slots = missing[want.cargo].slots + 1
+		else
+			missing[want.cargo] = { cargo = want.cargo, slots = 1 }
+			result.missing[#result.missing + 1] = missing[want.cargo]
+		end
+	end
+	table.sort(result.changes, function(a, b) return a.stockId < b.stockId end)
+	return result
+end
+
+--- Whether two results of planSlots change the same slots in the same way.
+function planner.sameSlots(a, b)
+	if #a.changes ~= #b.changes then return false end
+	for i, c in ipairs(a.changes) do
+		local d = b.changes[i]
+		if c.stockId ~= d.stockId or c.from ~= d.from or c.to ~= d.to then return false end
+	end
+	return true
+end
+
 --- What a plan deletes, per good: { {cargo, amount} } summed over slots, in plan order.
 function planner.deletions(plan)
 	local list, byCargo = {}, {}

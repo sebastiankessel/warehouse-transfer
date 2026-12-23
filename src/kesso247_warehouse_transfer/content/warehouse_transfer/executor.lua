@@ -373,8 +373,9 @@ local function addCounters(deps, src, dst, result, started, done)
 end
 
 --- Runs the whole plan. `onProgress(results)` after each good, `onDone(summary)` at the end, with
--- summary = { results, moneyBefore, moneyAfter }.
-function executor.run(plan, src, dst, deps, onProgress, onDone)
+-- summary = { results, moneyBefore, moneyAfter }. `sourceStart`: when the source's totals were started
+-- by an earlier run of the same transfer (runAll); returned as summary.sourceStart.
+function executor.run(plan, src, dst, deps, onProgress, onDone, sourceStart)
 	deps = deps or executor.gameDeps()
 	local results = {}
 	local summary = { results = results, moneyBefore = deps.balance() }
@@ -390,13 +391,14 @@ function executor.run(plan, src, dst, deps, onProgress, onDone)
 		end
 	end
 
-	local started = {} -- side -> game time of its 0 start (startCounters)
+	local started = { source = sourceStart } -- side -> game time of its 0 start (startCounters)
 	local i = 0
 	local function nextGood()
 		i = i + 1
 		local g = todo[i]
 		if g == nil then
 			summary.moneyAfter = deps.balance()
+			summary.sourceStart = started.source
 			local parts = {}
 			for _j, r in ipairs(results) do
 				parts[#parts + 1] = string.format("cargo %s %s", tostring(r.cargo),
@@ -420,6 +422,64 @@ function executor.run(plan, src, dst, deps, onProgress, onDone)
 	for _i, g in ipairs(todo) do cargos[#cargos + 1] = g.cargo end
 	if #todo == 0 then nextGood() return end
 	startCounters(deps, src, dst, cargos, started, nextGood)
+end
+
+--- Runs the legs of planner.planEmpty one after the other. `onProgress(results)` after each good,
+-- `onDone({ results })` at the end; each result also has dst = the warehouse the good went to. A good
+-- that fails in one leg stays in the source, and the next legs still run.
+function executor.runAll(legs, src, deps, onProgress, onDone)
+	deps = deps or executor.gameDeps()
+	local all = {}
+	local sourceStart
+	local i = 0
+	local function nextLeg()
+		i = i + 1
+		local leg = legs[i]
+		if leg == nil then onDone({ results = all }) return end
+		local before = #all
+		local function collect(results)
+			for j = #all - before + 1, #results do
+				results[j].dst = { entity = leg.dst.entity, name = leg.dst.name }
+				all[#all + 1] = results[j]
+			end
+		end
+		executor.run(leg.plan, src, leg.dst, deps, function(results)
+			collect(results)
+			if onProgress then onProgress(all) end
+		end, function(summary)
+			collect(summary.results)
+			sourceStart = summary.sourceStart
+			nextLeg()
+		end, sourceStart)
+	end
+	nextLeg()
+end
+
+--- Sets empty slots of a warehouse (planner.planSlots, changes). Each slot must still be empty; one that
+-- fails doesn't stop the others. `onDone(results)` with { stockId, cargo, ok, problem } per slot.
+function executor.setSlots(changes, dst, deps, onDone)
+	deps = deps or executor.gameDeps()
+	local results = {}
+	local steps = {}
+	for _i, c in ipairs(changes) do
+		steps[#steps + 1] = function(nextStep)
+			local function finish(problem)
+				results[#results + 1] = { stockId = c.stockId, cargo = c.to, ok = problem == nil, problem = problem }
+				if problem then log.info(string.format("slot %d of %s not set to cargo %s: %s", c.stockId, tostring(dst.name), tostring(c.to), problem)) end
+				nextStep(true)
+			end
+			if deps.countAll(dst.stockList, c.stockId) ~= 0 then finish("slot_not_empty") return end
+			send(deps, function() return deps.makeLock(dst.stockList, c.stockId, c.to) end, function(ok, problem)
+				if not ok then finish("lock_" .. tostring(problem)) return end
+				if deps.fixed(dst.stockList, c.stockId) ~= c.to then finish("lock_no_effect") return end
+				finish(nil)
+			end)
+		end
+	end
+	chain(steps, function()
+		log.info(string.format("slot setup of %s: %d slot(s) handled", tostring(dst.name), #results))
+		onDone(results)
+	end)
 end
 
 return executor

@@ -175,3 +175,24 @@ spaces) and at the right width in Russian.
 - [ ] W3. Russian: long lines use the full width of the column.
 - [ ] W4. The warehouse list: "slots free · fit fully" stays inside its button in every language checked.
 - [ ] W5. English looks the same as in revision 25.
+
+## Revision 31 checks (version 1.2.0)
+
+New: Empty This Warehouse and Copy Slot Setup. Neither has run in the game yet. Use a copy of a save.
+
+Copy Slot Setup:
+- [ ] X1. Choose a source and a new, empty warehouse. Press Copy Slot Setup: the list names each slot and
+      its good. Press Copy slots: "Slots set in ..." shows, and the warehouse's own window has the same goods.
+- [ ] X2. Do it again: "already has these slots", and no Copy slots button.
+- [ ] X3. A destination with goods in some slots: those slots are not in the list and keep their goods.
+- [ ] X4. An empty slot that is set to another good shows in amber as "change from ... (empty) to ...".
+
+Empty This Warehouse:
+- [ ] Y1. A source with more of a good than one warehouse can take: the review splits it, nearest warehouse
+      first. After Transfer, the amounts in each warehouse match the review.
+- [ ] Y2. Choose a destination first, then Empty This Warehouse: that warehouse is on top.
+- [ ] Y3. Skip a warehouse: its goods go elsewhere or stay. Use again brings it back.
+- [ ] Y4. Goods that fit nowhere are under "Stays in ..." with the reason.
+- [ ] Y5. Do Y1 while paused, then unpause: the Warehouse tab's Incoming and Outgoing show the amounts, also
+      for a good that went to two warehouses.
+- [ ] Y6. The new buttons and both new views fit inside the window, with nothing cut off.
