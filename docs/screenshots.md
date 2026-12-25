@@ -3,7 +3,8 @@
 Same style as Helicopter Maintenance, Line Manager Stats and Easy Platform Choices: blue gradient, Lato, amber bar,
 the Kesso247 logo bottom-left. They are in `src/kesso247_warehouse_transfer/_metadata/`. The shots show the
 screenshot scene below, in English. The cover, `2.png` (goods list), `4.png` (statuses, slots), `6.png` and `7.png` show
-version 1.2.0; the other shots are from revisions 21 to 25, and those views have not changed.
+version 1.2.0; the other shots are from revisions 21 to 25, and those views have not changed. `8.png` shows
+version 2.0.0 in Seb's test city, not the harness scene. Transfer cost and Undo have no card (Seb's choice, 2026-12-25).
 
 | Card | Title | Shots |
 | --- | --- | --- |
@@ -14,12 +15,14 @@ version 1.2.0; the other shots are from revisions 21 to 25, and those views have
 | `5.png` | Review, then transfer | the review; the result; both depots after the transfer |
 | `6.png` | Empty a warehouse | the Empty This Warehouse button; its review with two warehouses |
 | `7.png` | Copy a slot setup | South Depot after Copy Slot Setup, with the amber slots |
+| `8.png` | Find a good | Find a Good with Grain chosen (whole window); its list of warehouses |
 
 Seb's rule (2026-12-22): every version's cards show its features.
 
 The cover has a title, a summary, the shot and the logo, and no line of facts (Seb's rule for all his covers).
 
-`python3 tools/mod_images.py <screenshot dir> [font dir]` builds all eight. The source shots are in the project's shared
+`python3 tools/mod_images.py <screenshot dir> [font dir]` builds all nine; card
+numbers after the font dir build only those. The source shots are in the project's shared
 files (`warehouse-transfer/images/assets/screenshots/`), not in this repo; `SHOT` in the script lists each file and crop.
 
 ## The screenshot scene
