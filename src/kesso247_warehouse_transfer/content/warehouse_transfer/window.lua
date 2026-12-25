@@ -551,7 +551,8 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 	local copyTo = react.useState(nil) -- the destination that gets the source's slot setup with the transfer
 	local skipped = react.useState({}) -- warehouse entity -> true: not used to empty the source
 	local sized = react.useRef and react.useRef(nil) or nil -- { view, steps }: the view measured for the log
-	local finding = react.useState({}) -- { cargo }: the good chosen in Find a Good; its warehouses are source and dest
+	local finding = react.useState({}) -- { cargo, here }: the good chosen in Find a Good, and the source
+	-- the transfer had when it opened (its picks are source and dest)
 	local redraw = react.useState(0)
 	-- what this draw shows of the settings and the money: { revision, cost, afford }
 	local shown = react.useRef and react.useRef(nil) or nil
@@ -1223,7 +1224,7 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 					meta = { class = c == cargo and "primary" or "secondary",
 						styleSheet = style{ size = { RIGHT_W - 40, 56 }, maxSize = { RIGHT_W - 40, 56 } } },
 					content = withIcon(c, vbox({ text(model.cargoName(c)), text(tr("{n} in stock", { n = fmt(totals[c]) }), MUTED) })),
-					onClick = function() finding:set({ cargo = c }) end,
+					onClick = function() finding:set({ cargo = c, here = chosen.here }) end,
 				}
 			end
 			if #cargos == 0 then goodsRows[1] = text(wrap(tr("Your warehouses hold no goods."), 40), MUTED) end
@@ -1257,7 +1258,12 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 						else
 							mine:set(e)
 							if other:old() == e then other:set(nil) end
-							if side == "from" then amounts:set(onlyGood(r.m, cargo)) end
+							if side == "from" then
+								amounts:set(onlyGood(r.m, cargo))
+								-- opened from a warehouse to find it a good: that warehouse is where the good goes
+								local here = chosen.here and chosen.here ~= e and dstEntity == nil and model.warehouse(chosen.here) or nil
+								if here and planner.roomFor(here, cargo) > 0 then dest:set(chosen.here) end
+							end
 						end
 						overwrite:set(nil)
 						copyTo:set(nil)
@@ -1590,7 +1596,7 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 			button(tr("Find a Good"), function()
 				picking:set(nil)
 				note:set(nil)
-				finding:set({})
+				finding:set({ here = srcEntity })
 				view:set("find")
 			end, { width = 220, tooltip = tr("See which of your warehouses hold a good, and which have room for it.") }),
 			gap(BUTTON_GAP, 1),

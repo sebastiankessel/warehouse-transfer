@@ -389,7 +389,17 @@ describe("find a good", function()
 		assert.equal(false, mock.button(inst.tree, "Start transfer").props.meta.enabled)
 		click(inst, "From here") -- North
 		assert.equal("primary", mock.button(inst.tree, "From here").props.meta.class)
-		has(click(inst, "Start transfer"), "North")
+		-- East, where the search started, is where the grain goes
+		has(click(inst, "Start transfer"), "SLOTS IN East")
+	end)
+
+	it("doesn't send a good back to where the search started when that has no room for it", function()
+		local inst = open()
+		click(inst, "East") -- grain only
+		click(inst, "Find a Good")
+		click(inst, "Fuel")
+		click(inst, "From here") -- North
+		hasNot(click(inst, "Start transfer"), "SLOTS IN")
 	end)
 
 	it("counts goods in shared slots, which can't move", function()
