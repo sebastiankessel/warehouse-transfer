@@ -1214,6 +1214,7 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 				end
 				return only
 			end
+			-- the source from before (such as the warehouse whose window opened this one) counts only if it has the good
 			local canStart = cargo ~= nil and src ~= nil and planner.stockOf(src, cargo).movable > 0
 			local goodsRows = {}
 			for _i, c in ipairs(cargos) do
@@ -1268,10 +1269,10 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 					right[#right + 1] = block({ size = { LEFT_W - 20, -1 }, backgroundColor = PANEL, padding = { 8, 10, 8, 10 } }, hbox({
 						block({ size = { LEFT_W - 280, -1 }, middle = true }, vbox(texts)),
 						button(tr("From here"), function() pick("from") end,
-							{ width = 104, middle = true, primary = srcEntity == e, enabled = r.stock.movable > 0 }),
+							{ width = 104, middle = true, primary = srcEntity == e and r.stock.movable > 0, enabled = r.stock.movable > 0 }),
 						gap(6, 1),
 						button(tr("To here"), function() pick("to") end,
-							{ width = 104, middle = true, primary = dstEntity == e, enabled = r.room > 0 }),
+							{ width = 104, middle = true, primary = dstEntity == e and r.room > 0, enabled = r.room > 0 }),
 					}))
 					rightH = rightH + 22 + #texts * LINE_H
 				end
@@ -1286,10 +1287,12 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 			}
 			for _i, b in ipairs(banner()) do body[#body + 1] = b end
 			body[#body + 1] = gap(1, 12)
-			body[#body + 1] = bar(WIN_W - 32, text(cargo and tr("Choose where it comes from, and where it goes if you know.") or "", MUTED), 540, {
+			body[#body + 1] = bar(WIN_W - 32, text(cargo and tr("Choose where it comes from, and where it goes if you know.") or "", canStart and MUTED or AMBER), 540, {
 				barButton(tr("Back"), function() note:set(nil); view:set("edit") end, { width = 110 }),
 				barButton(tr("Start transfer"), function()
 					amounts:set(onlyGood(src, cargo))
+					-- a destination from before that has no room for this good doesn't show as chosen here
+					if dst and planner.roomFor(dst, cargo) == 0 then dest:set(nil) end
 					overwrite:set(nil)
 					copyTo:set(nil)
 					skipped:set({})

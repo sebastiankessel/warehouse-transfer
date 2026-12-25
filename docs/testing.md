@@ -233,6 +233,8 @@ Find a Good:
 - [ ] E1. The amounts and the room match the warehouses' own windows.
 - [ ] E2. From here, To here, Start transfer: only that good is selected, with both warehouses set.
 - [ ] E3. The same with Back in place of Start transfer (revision 40), and both show again in Find a Good.
+- [ ] E4. Open the window from a warehouse without the good (revision 41): no From here is filled in, and the hint at
+      the bottom is amber until one is chosen.
 
 Look:
 - [ ] F1. The row of buttons at the top fits, and the window is not taller than the screen with many goods.

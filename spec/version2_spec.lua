@@ -373,6 +373,25 @@ describe("find a good", function()
 		assert.equal("primary", mock.button(inst.tree, "From here").props.meta.class)
 	end)
 
+	it("doesn't show a warehouse from before as the source when it lacks the good", function()
+		local inst = open()
+		click(inst, "East") -- empty
+		click(inst, "Find a Good")
+		click(inst, "Grain")
+		local from = {}
+		for _i, n in ipairs(mock.nodes(inst.tree)) do
+			if n.kind == "Button" and mock.texts(n) == "From here" then
+				from[#from + 1] = n
+				assert.equal("secondary", n.props.meta.class)
+			end
+		end
+		assert.equal(3, #from)
+		assert.equal(false, mock.button(inst.tree, "Start transfer").props.meta.enabled)
+		click(inst, "From here") -- North
+		assert.equal("primary", mock.button(inst.tree, "From here").props.meta.class)
+		has(click(inst, "Start transfer"), "North")
+	end)
+
 	it("counts goods in shared slots, which can't move", function()
 		mock.warehouse(400, "Shared", { { mixed = true, holds = { COAL }, n = { [COAL] = 40 } } })
 		local inst = open()
