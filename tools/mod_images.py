@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Builds the mod.io images for Warehouse Transfer, 1920x1080: _metadata/0.png (cover), 1.png (first gallery
-image, the same card) and the feature cards 2.png to 7.png. Blue diagonal gradient, Lato, white bold title, amber bar,
+image, the same card) and the feature cards 2.png to 8.png. Blue diagonal gradient, Lato, white bold title, amber bar,
 light text, in-game screenshots as rounded cards on the right, the Kesso247 logo bottom-left.
 Dev only, not shipped. Needs Pillow.
 
-Usage: python3 tools/mod_images.py <screenshot dir> [font dir]
+Usage: python3 tools/mod_images.py <screenshot dir> [font dir] [card numbers...]
   screenshot dir  the shots listed in SHOT (docs/screenshots.md says where they are)
   font dir        default ~/Development/kesso247-brand/fonts (Lato-Bold.ttf, Lato-Regular.ttf, Lato-Light.ttf)
+  card numbers    build only these, for example 8 (0 is the cover and 1.png)
 The logo is taken from the 3.png that is there now: its bottom-left corner is the same on every card.
 """
 import os, sys
@@ -23,7 +24,8 @@ WHITE = (255, 255, 255)
 KICKER = "WAREHOUSE TRANSFER"
 
 # name: (file, crop box in the coordinates of a copy `width` px wide, width). Seb's shots of the harness scene:
-# s* from 2026-12-21 (revisions 21 to 25), v12_* from 2026-12-23 (version 1.2.0).
+# s* from 2026-12-21 (revisions 21 to 25), v12_* from 2026-12-23 (version 1.2.0),
+# v20_find from 2026-12-25 (version 2.0.0, Seb's test city).
 SHOT = {
     "dialog": ("v12_copy.png", (118, 82, 2163, 1594), 2184),   # the whole window, slot setup copied
     "status": ("v12_copy.png", (150, 385, 1334, 1472), 2184),  # goods column with each good's status
@@ -32,6 +34,8 @@ SHOT = {
     "goods": ("v12_goods.png", (185, 270, 1412, 1351), 2324),  # goods column before a destination
     "empty": ("v12_empty.png", (157, 121, 2336, 1191), 2576),  # the review of Empty This Warehouse
     "button": ("v12_goods.png", (185, 270, 1412, 366), 2324),  # Empty This Warehouse
+    "find": ("v20_find.png", (137, 213, 2430, 1077), 2576),   # the whole window, Find a Good with Grain chosen
+    "find_rows": ("v20_find.png", (975, 340, 2332, 952), 2576),  # its warehouses, with stock and room
     "replace": ("s3_replace.png", (68, 255, 770, 440), 1400),
     "entry": ("s0_entry.png", (825, 25, 1355, 275), 1400),
     "pickmap": ("s2_pickmap.png", (1018, 330, 1390, 620), 1400),
@@ -240,13 +244,30 @@ def slots_card():
     return bg
 
 
+def find_card():
+    bg = BG.copy()
+    d = ImageDraw.Draw(bg)
+    text_block(d, ["Find a", "good"], [
+        "Press Find a Good and choose one. You see which of your warehouses hold it, how much, and which have room "
+        "for more.",
+        "Choose From here and To here, and start the transfer from the same list."])
+    x, y, w, h = card(bg, "find", 940, 90, 920, 400)
+    x, y, w, h = card(bg, "find_rows", 940, y + h + 50, 920, 430)
+    caption(d, "Stock and free room in every warehouse", x, y + h + 18, w)
+    add_logo(bg)
+    return bg
+
+
 def main():
-    img = cover()
-    img.save(os.path.join(OUT, "0.png"))  # cover (mod grid)
-    img.save(os.path.join(OUT, "1.png"))  # first gallery image
-    cards = (goods_card, dest_card, checks_card, review_card, empty_card, slots_card)
+    cards = (goods_card, dest_card, checks_card, review_card, empty_card, slots_card, find_card)
+    only = [int(n) for n in sys.argv[3:]] or range(len(cards) + 2)
+    if 0 in only:
+        img = cover()
+        img.save(os.path.join(OUT, "0.png"))  # cover (mod grid)
+        img.save(os.path.join(OUT, "1.png"))  # first gallery image
     for n, make in enumerate(cards, 2):
-        make().save(os.path.join(OUT, f"{n}.png"))
+        if n in only:
+            make().save(os.path.join(OUT, f"{n}.png"))
 
 
 if __name__ == "__main__":
