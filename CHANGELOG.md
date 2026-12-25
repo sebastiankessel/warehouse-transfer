@@ -3,7 +3,7 @@
 Only the latest version, with its type (major, minor, patch); older entries are in git history. The
 mod's name shows only X.Y; the full vX.Y.Z goes here and in each description's changelog.
 
-## v2.0.0 (major), revision 38
+## v2.0.0 (major), revision 43
 
 - Find a Good shows which of your warehouses hold a good and which have room for it, and starts a transfer from there.
 - Undo Last Transfer brings the goods of your last transfer back.
