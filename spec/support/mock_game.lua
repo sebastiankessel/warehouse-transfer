@@ -10,7 +10,8 @@ local CLASS = { grain = "BULK", coal = "BULK", fuel = "LIQUID", crude_oil = "LIQ
 local function resName(id) return "::/cargos/" .. CARGO[id] .. "/" .. CARGO[id] .. ".cargo" end
 
 function mock.reset()
-	local world = { components = {}, names = {}, store = {}, money = 5000, sent = {}, refuse = nil }
+	local world = { components = {}, names = {}, store = {}, money = 5000, sent = {}, refuse = nil, save = {} }
+	mock.GAME["::/gui/main/react.lua"].k247ControlPanel = nil
 	mock.world = world
 
 	local function comp(e, ct)
@@ -19,7 +20,15 @@ function mock.reset()
 	end
 
 	api = { -- luacheck: ignore 121
-		type = { ComponentType = CT, Vec4f = { new = function(a, b, c, d) return { a, b, c, d } end } },
+		type = { ComponentType = CT, Vec4f = { new = function(a, b, c, d) return { a, b, c, d } end },
+			JournalEntry = { Type = { OTHER = "OTHER" }, new = function() return { category = {} } end } },
+		gui = { game = {
+			getGuiSaveData = function(id)
+				if world.saveBroken then error("no save data") end
+				return world.save[id]
+			end,
+			setGuiSaveData = function(id, data) world.save[id] = data end,
+		} },
 		engine = {
 			getComponent = comp,
 			forEachEntityWithComponent = function(fn, ct)
@@ -73,12 +82,18 @@ function mock.reset()
 				return { kind = "lock", sl = sl, sid = sids[1], cargo = cargo }
 			end,
 			makeJournalLogEntryCmd = function(entity, entries) return { kind = "log", entity = entity, entries = entries } end,
+			makeJournalBookAssetCmd = function(player, entry) return { kind = "book", player = player, entry = entry } end,
 			sendCommand = function(cmd, callback)
 				world.sent[#world.sent + 1] = cmd
 				if world.refuse and world.refuse(cmd) then callback(cmd, false) return end
 				if cmd.kind == "log" then
 					world.logs = world.logs or {}
 					world.logs[#world.logs + 1] = cmd
+					callback(cmd, true)
+					return
+				end
+				if cmd.kind == "book" then
+					world.money = world.money + cmd.entry.amount
 					callback(cmd, true)
 					return
 				end
@@ -178,7 +193,8 @@ function react.useState(initial)
 	local i = current.index
 	if current.states[i] == nil then current.states[i] = { value = initial } end
 	local cell = current.states[i]
-	return { old = function() return cell.value end, set = function(_, v) cell.value = v end }
+	local drawn = cell.value -- as the game's own code expects: old() is the value of the last draw, also after a set
+	return { old = function() return drawn end, set = function(_, v) cell.value = v end }
 end
 function react.useSelfRef()
 	current.index = current.index + 1

@@ -1,11 +1,12 @@
 # Warehouse Transfer
 
-A Transport Fever 3 mod by Kesso247: move goods from one of your warehouses to another, for free.
+A Transport Fever 3 mod by Kesso247: move goods from one of your warehouses to another. Transfers are free unless the player sets a cost.
 It checks that the destination has a slot for each good, that the slot is free or holds the same
 good, and that there is space. It shows what fits, what doesn't and why, and asks before it moves
-anything. It can also empty a warehouse into several others, and copy a slot setup.
+anything. It can also empty a warehouse into several others, copy a slot setup,
+undo the last transfer, and show which warehouses hold a good or have room for it.
 
-Status: version 1.2 (revision 34). See `docs/testing.md` for the in-game checks.
+Status: version 2.0.0 (revision 38), not uploaded yet. See `docs/testing.md` for the in-game checks.
 
 ## Layout
 

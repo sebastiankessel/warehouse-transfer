@@ -1,6 +1,6 @@
 --- The icon button in the mod button area at the top of the screen. It loads while
--- the game UI starts, so it loads nothing of this mod but log.lua: the window module is loaded on
--- the first click, inside pcall. An error there is logged and never stops the game UI.
+-- the game UI starts, so it loads nothing of this mod but log.lua and the settings page (inside pcall):
+-- the window module is loaded on the first click, inside pcall. An error there is logged and never stops the game UI.
 local MOD = "kesso247_warehouse_transfer"
 local req = ug_require or require
 
@@ -19,6 +19,10 @@ local function tr(key)
 	end
 	return key
 end
+
+-- the settings page for K247 Control Panel; without it the settings are only in the mod's own window
+local okPage, pageErr = pcall(function() require(MOD .. "::/warehouse_transfer/panel_page.lua").register() end)
+if not okPage then log.once("the Control Panel page failed: " .. tostring(pageErr)) end
 
 local function window()
 	return require(MOD .. "::/warehouse_transfer/window.lua")

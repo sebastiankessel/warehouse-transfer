@@ -6,11 +6,15 @@
         "warehouse_transfer/button.script.lua",
         "warehouse_transfer/card.res.lua",
         "warehouse_transfer/executor.lua",
+        "warehouse_transfer/k247_client.lua",
         "warehouse_transfer/log.lua",
         "warehouse_transfer/model.lua",
+        "warehouse_transfer/panel_page.lua",
         "warehouse_transfer/pending.lua",
         "warehouse_transfer/planner.lua",
+        "warehouse_transfer/settings.lua",
         "warehouse_transfer/toolbar_icon@2x.tga",
+        "warehouse_transfer/undo.lua",
         "warehouse_transfer/window.lua",
         "warehouse_transfer/window.script.lua"
     ]
