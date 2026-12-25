@@ -309,6 +309,13 @@ function model.balance()
 	return nil
 end
 
+--- An amount of money as the game writes it.
+function model.money(amount)
+	local ok, value = pcall(function() return api.util.formatMoney(amount) end)
+	if ok and type(value) == "string" then return value end
+	return "$" .. tostring(math.floor(amount))
+end
+
 local nameCache = {}
 
 --- The good's name in the game's language.

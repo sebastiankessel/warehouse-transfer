@@ -147,7 +147,7 @@ describe("lua", function()
 	end)
 	it("has every window text in strings.json", function()
 		local strings = load_json("strings.json").en
-		for _, f in ipairs({ "window.lua", "button.script.lua" }) do
+		for _, f in ipairs({ "window.lua", "button.script.lua", "panel_page.lua" }) do
 			local src = read_file(DIR .. "/content/warehouse_transfer/" .. f)
 			for key in src:gmatch('tr%("([^"]+)"') do
 				assert.truthy(strings[key], "missing in strings.json: " .. key .. " (" .. f .. ")")

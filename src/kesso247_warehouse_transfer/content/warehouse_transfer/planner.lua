@@ -260,6 +260,21 @@ function planner.same(a, b)
 	return true
 end
 
+--- A copy of a warehouse model whose slots can be changed without changing `m`.
+local function copyModel(m)
+	local out = {}
+	for k, v in pairs(m) do out[k] = v end
+	out.slots = {}
+	for i, slot in ipairs(m.slots) do
+		local copy = {}
+		for k, v in pairs(slot) do copy[k] = v end
+		copy.counts = {}
+		for cargo, n in pairs(slot.counts or {}) do copy.counts[cargo] = n end
+		out.slots[i] = copy
+	end
+	return out
+end
+
 -- Why a good stays, the most useful reason last: a warehouse that is only full says more than one
 -- that can't store the good at all.
 local STAY_RANK = { no_storage = 1, mixed_only = 1, occupied = 2, full = 3, partial = 3 }
@@ -270,16 +285,7 @@ local STAY_REASON = { "no_storage", "occupied", "full" }
 -- Returns { legs = { {dst, plan} }, moved (units), left = { {cargo, amount, reason} } } with reason
 -- "no_storage", "occupied" or "full". Goods in shared slots are not in it (sourceGoods().stuck).
 function planner.planEmpty(src, dsts)
-	local rest = {}
-	for k, v in pairs(src) do rest[k] = v end
-	rest.slots = {}
-	for i, slot in ipairs(src.slots) do
-		local copy = {}
-		for k, v in pairs(slot) do copy[k] = v end
-		copy.counts = {}
-		for cargo, n in pairs(slot.counts or {}) do copy.counts[cargo] = n end
-		rest.slots[i] = copy
-	end
+	local rest = copyModel(src)
 	local result = { legs = {}, moved = 0, left = {} }
 	local rank = {}
 	for _i, dst in ipairs(dsts) do
@@ -314,6 +320,85 @@ function planner.sameEmpty(a, b)
 		if leg.dst.entity ~= b.legs[i].dst.entity or not planner.same(leg.plan, b.legs[i].plan) then return false end
 	end
 	return true
+end
+
+--- Plans bringing the goods of a transfer back (undo.lua, the record). `get(entity)` reads a warehouse,
+-- nil when it is gone. Goods that have left the destination since, or that the source has no room for,
+-- don't come back. Returns { home (the source, nil when it is gone), moved (units),
+--   legs = { { dst = {entity, name}, from (the warehouse model or nil), plan,
+--     goods = { {cargo, units (what the transfer moved), back, reason} } } } }
+-- with reason "gone" (no longer in that warehouse), "no_warehouse" or "no_room".
+function planner.planUndo(record, get)
+	local home = get(record.src.entity)
+	local result = { home = home, moved = 0, legs = {} }
+	local filling = home and copyModel(home) or nil
+	for _i, leg in ipairs(record.legs) do
+		local from = get(leg.dst.entity)
+		local out = { dst = leg.dst, from = from, goods = {}, plan = { goods = {}, moving = 0, problems = 0 } }
+		local byCargo = {}
+		if filling and from then
+			local requests = {}
+			for _j, g in ipairs(leg.goods) do requests[#requests + 1] = { cargo = g.cargo, amount = g.units } end
+			out.plan = planner.plan(from, filling, requests)
+			for _j, g in ipairs(out.plan.goods) do
+				byCargo[g.cargo] = g
+				for _k, c in ipairs(g.credits) do
+					for _l, slot in ipairs(filling.slots) do
+						if slot.stockId == c.stockId then
+							local now = c.lock and 0 or countOf(slot, g.cargo)
+							if c.lock then slot.fixed, slot.holds = g.cargo, { g.cargo } end
+							slot.counts = { [g.cargo] = now + c.add }
+							slot.count = now + c.add
+						end
+					end
+				end
+			end
+		end
+		for _j, g in ipairs(leg.goods) do
+			local p = byCargo[g.cargo]
+			local back = p and p.moved or 0
+			local reason
+			if back < g.units then
+				if p == nil then reason = "no_warehouse"
+				elseif back < p.requested then reason = "no_room"
+				else reason = "gone" end
+			end
+			out.goods[#out.goods + 1] = { cargo = g.cargo, units = g.units, back = back, reason = reason }
+			result.moved = result.moved + back
+		end
+		result.legs[#result.legs + 1] = out
+	end
+	return result
+end
+
+--- Whether two results of planUndo bring back the same amounts.
+function planner.sameUndo(a, b)
+	if (a.home == nil) ~= (b.home == nil) or #a.legs ~= #b.legs then return false end
+	for i, leg in ipairs(a.legs) do
+		if not planner.same(leg.plan, b.legs[i].plan) then return false end
+	end
+	return true
+end
+
+--- How much of a good a warehouse holds: { all, movable (not in shared slots) }.
+function planner.stockOf(m, cargo)
+	local all, movable = 0, 0
+	for _i, slot in ipairs(m.slots) do
+		local n = (slot.counts or {})[cargo] or 0
+		all = all + n
+		if planner.slotGood(slot) == cargo then movable = movable + n end
+	end
+	return { all = all, movable = movable }
+end
+
+--- How much more of a good a warehouse can take without replacing another good.
+function planner.roomFor(m, cargo)
+	local room = 0
+	for _i, slot in ipairs(m.slots) do
+		if planner.slotGood(slot) == cargo then room = room + math.max(0, slot.capacity - countOf(slot, cargo))
+		elseif planner.kind(slot) == "configurable" and contains(slot.holds, cargo) then room = room + slot.capacity end
+	end
+	return room
 end
 
 --- The good a slot is set up for: the one it is set to, or the only one it holds. An empty slot that

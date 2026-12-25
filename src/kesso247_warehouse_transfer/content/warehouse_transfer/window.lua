@@ -28,6 +28,10 @@ local pending = require(MOD .. "::/warehouse_transfer/pending.lua")
 local model = require(MOD .. "::/warehouse_transfer/model.lua")
 local planner = require(MOD .. "::/warehouse_transfer/planner.lua")
 local executor = require(MOD .. "::/warehouse_transfer/executor.lua")
+local settings = require(MOD .. "::/warehouse_transfer/settings.lua")
+local panelPage = require(MOD .. "::/warehouse_transfer/panel_page.lua")
+local client = require(MOD .. "::/warehouse_transfer/k247_client.lua")
+local undo = require(MOD .. "::/warehouse_transfer/undo.lua")
 
 local WINDOW_ID = "kesso247-warehouse-transfer-window"
 local LEFT_W, RIGHT_W = 560, 320
@@ -295,6 +299,22 @@ local function withIcon(cargo, child)
 	return hbox({ cargoIcon(cargo), gap(8, 1), child })
 end
 
+--- The game's button with an icon of this mod in place of a text.
+local function iconButton(file, tooltip, onClick)
+	return builtin.Button{
+		meta = { class = "secondary", tooltip = tooltip },
+		content = builtin.ImageView{
+			path = MOD .. "::/warehouse_transfer/" .. file,
+			scaling = builtin.type.ImageViewScaling.AutoFit,
+			meta = { styleSheet = style{ size = { 16, 16 }, maxSize = { 16, 16 }, color = WHITE } },
+		},
+		onClick = function()
+			local ok, err = pcall(onClick)
+			if not ok then log.info("button " .. file .. " failed: " .. tostring(err)) end
+		end,
+	}
+end
+
 -- the window ----------------------------------------------------------------------------------------
 
 local WAREHOUSE_ROW_H = 62 -- a button of the warehouse list and the gap under it
@@ -531,7 +551,7 @@ end
 
 local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent", function()
 	-- hooks: always all of them, always in this order
-	local view = react.useState("edit") -- edit | confirm | empty | working | result
+	local view = react.useState("edit") -- edit | confirm | empty | undo | find | settings | working | result
 	local source = react.useState(session.source)
 	local dest = react.useState(nil)
 	local amounts = react.useState({}) -- cargo -> amount the player chose; missing = all of it
@@ -547,10 +567,24 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 	local copyTo = react.useState(nil) -- the destination that gets the source's slot setup with the transfer
 	local skipped = react.useState({}) -- warehouse entity -> true: not used to empty the source
 	local sized = react.useRef and react.useRef(nil) or nil -- { view, steps }: the view measured for the log
+	local finding = react.useState({}) -- { cargo, from, to }: what is chosen in Find a Good
+	local redraw = react.useState(0)
+	-- what this draw shows of the settings and the money: { revision, cost, afford }
+	local shown = react.useRef and react.useRef(nil) or nil
 
 	if react.onStep and selfRef and steps then
 		react.onStep(function()
 			pending.flush()
+			pcall(function()
+				-- a cost changed in K247 Control Panel, or the money for this transfer came in or went out
+				local s = shown:get()
+				if s == nil then return end
+				local money = s.cost > 0 and model.balance() or nil
+				if s.revision ~= settings.revision() or s.afford ~= (money == nil or money >= s.cost) then
+					shown:set(nil) -- once per draw
+					redraw:set(redraw:old() + 1)
+				end
+			end)
 			pcall(function()
 				-- the height of each view once it is laid out, to tell apart empty space inside the content
 				-- and a window that stays taller than its content
@@ -636,6 +670,61 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 			return out
 		end
 
+		local rate = settings.cost()
+		local function show(cost, afford)
+			if shown then pcall(function() shown:set({ revision = settings.revision(), cost = cost, afford = afford }) end) end
+		end
+		show(0, true)
+
+		--- What moving `units` costs now; 0 when it is free or the player has unlimited money.
+		local function costOf(units)
+			if rate == 0 or units == 0 or model.balance() == nil then return 0 end
+			return rate * units
+		end
+
+		--- The cost lines of a review, and whether the player can pay.
+		local function costLines(units)
+			local cost = costOf(units)
+			if cost == 0 then return {}, true end
+			local money = model.balance() or 0
+			local afford = money >= cost
+			show(cost, afford)
+			local lines = { text(tr("Cost: {cost} ({n} × {rate})", { cost = model.money(cost), n = fmt(units), rate = model.money(rate) }), afford and WHITE or RED) }
+			if not afford then
+				lines[2] = text(tr("Not enough money: you have {money}.", { money = model.money(money) }), RED)
+			end
+			return lines, afford
+		end
+
+		--- Whether the review still shows today's cost and the player can pay it; else says so.
+		local function costHolds(units)
+			if settings.cost() ~= rate then
+				note:set({ text = tr("The transfer cost changed. Check it again."), color = AMBER })
+				return false
+			end
+			local cost, money = costOf(units), model.balance()
+			if cost > 0 and money ~= nil and money < cost then
+				redraw:set(redraw:old() + 1)
+				return false
+			end
+			return true
+		end
+
+		--- After a transfer: takes its cost, remembers it for Undo, shows the result.
+		local function finished(summary, srcModel, dstModel, changes)
+			executor.settle(summary, rate, false, nil, function()
+				undo.remember(summary, srcModel, dstModel, changes)
+				outcome:set(summary)
+				view:set("result")
+			end)
+		end
+
+		local function openUndo()
+			picking:set(nil)
+			note:set(nil)
+			view:set("undo")
+		end
+
 		--- The slots that change, for both reviews: copied slots, then the ones the player replaces.
 		-- Returns the panel and its rough height, or nil.
 		local function slotChanges(copied, wipes)
@@ -655,8 +744,12 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 						{ slot = c.w.stockId + 1, good = model.cargoName(c.w.cargo), cargo = model.cargoName(c.cargo) })
 				del[#del + 1] = withIcon(c.w.cargo, text(line, RED))
 			end
-			del[#del + 1] = gap(1, 4)
-			del[#del + 1] = text(tr("This can't be undone after the transfer."), RED)
+			local deletes = false
+			for _i, c in ipairs(wipes) do if c.w.amount > 0 then deletes = true end end
+			if deletes then
+				del[#del + 1] = gap(1, 4)
+				del[#del + 1] = text(tr("Deleted goods can't be brought back, not even with Undo."), RED)
+			end
 			return block({ size = { WIN_W - 60, -1 }, backgroundColor = PANEL, padding = { 8, 10, 8, 10 } }, vbox(del)),
 				16 + 8 + 2 * LINE_H + (#copied + #wipes) * (ICON + 2)
 		end
@@ -687,7 +780,7 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 				else
 					list[#list + 1] = withIcon(r.cargo, text(wrap(tr("{good}: not moved. {why}", { good = name, why = problemText(r.problem) }), 104), RED))
 					for _j, u in ipairs(r.undoFailed or {}) do
-						local where = u.side == "source" and (src and src.name or "?") or (r.dst and r.dst.name or dst and dst.name or "?")
+						local where = u.side == "source" and (r.src and r.src.name or src and src.name or "?") or (r.dst and r.dst.name or dst and dst.name or "?")
 						list[#list + 1] = text(wrap(tr("Could not undo: slot {slot} of {where} should hold {n} {good}.",
 							{ slot = u.stockId + 1, where = where, n = fmt(u.expected), good = name }), 110), RED)
 					end
@@ -717,8 +810,33 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 						{ slot = stockId + 1, dest = name }), 110), RED)
 				end
 			end
+			local undone = confirmed:old() ~= nil and confirmed:old().undo or nil
+			local slotsBack = not working and summary and summary.slotsBack or nil
+			if slotsBack then
+				if #list > 0 then list[#list + 1] = gap(1, 8) end
+				if slotsBack.count > 0 then
+					list[#list + 1] = text(tr("Slots set back as they were: {n}.", { n = slotsBack.count }), GREEN)
+				end
+				for _i, s in ipairs(slotsBack.kept) do
+					list[#list + 1] = text(wrap(tr("Slot {slot} of {dest} keeps its setting: it holds goods or was changed since.",
+						{ slot = s.stockId + 1, dest = s.name }), 110), AMBER)
+				end
+			end
+			local money = not working and summary and (summary.paid or summary.refund) or nil
+			if money then
+				list[#list + 1] = gap(1, 8)
+				if money.ok then
+					list[#list + 1] = text(summary.refund and tr("Refunded: {cost}", { cost = model.money(money.amount) })
+						or tr("Paid: {cost}", { cost = model.money(money.amount) }))
+				else
+					list[#list + 1] = text(tr("The game refused the payment, so your money did not change."), AMBER)
+				end
+			end
 			if not working and summary then
-				local title = movedGoods > 0
+				local title = undone and ((movedGoods > 0 and tr("Brought back to {src}: {n}.", { src = undone, n = fmt(movedUnits) }))
+						or slotsBack and slotsBack.count > 0 and tr("Slot setup undone.")
+						or tr("Nothing was moved."))
+					or movedGoods > 0
 					and (emptying and tr("Moved out of {src}: {n}.", { src = src and src.name or "?", n = fmt(movedUnits) }))
 					or movedGoods > 0 and tr("Moved {n} good(s) to {dest}.", { n = movedGoods, dest = dst and dst.name or "?" })
 					or slots and slots.ok and tr("Slot setup copied.")
@@ -733,6 +851,9 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 					end, { width = 140 }),
 					barButton(tr("Done"), closeWindow, { primary = true, width = 140 }),
 				}
+				if undo.last() and not undone then
+					table.insert(buttons, 1, barButton(tr("Undo"), openUndo, { width = 140 }))
+				end
 			end
 			return frame({
 				fit(block({ padding = { 6, 6, 6, 6 } }, vbox(list)), WIN_W - 32, 12 + #list * LINE_H, bodyHeight()),
@@ -824,6 +945,10 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 			if plan.moving > 0 then
 				list[#list + 1] = text(wrap(tr("Moved goods are created again at the destination. Their quality and age may not carry over."), 110), AMBER)
 			end
+			local units = 0
+			for _i, g in ipairs(plan.goods) do units = units + g.moved end
+			local costs, afford = costLines(units)
+			for _i, l in ipairs(costs) do list[#list + 1] = l; est = est + LINE_H end
 			for _i, b in ipairs(banner()) do list[#list + 1] = b end
 
 			local buttons = { barButton(tr("Back"), function() note:set(nil); view:set("edit") end, { width = 140 }) }
@@ -840,6 +965,7 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 						note:set({ text = tr("The stock changed. Check the new numbers."), color = AMBER })
 						return
 					end
+					if not costHolds(units) then return end
 					note:set(nil)
 					outcome:set(nil)
 					view:set("working")
@@ -848,11 +974,8 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 							confirmed:set({ plan = fresh, requests = c.requests, slots = slots2, partial = results })
 							progress:set(#results)
 						end, finish)
-					end, function(summary)
-						outcome:set(summary)
-						view:set("result")
-					end)
-				end, { enabled = commandProblem == nil, primary = true, width = 180 })
+					end, function(summary) finished(summary, src2, dst2, slots2.changes) end)
+				end, { enabled = commandProblem == nil and afford, primary = true, width = 180 })
 			end
 			return frame({
 				fit(block({ padding = { 6, 6, 6, 6 } }, vbox(list)), WIN_W - 32, est, bodyHeight()),
@@ -961,6 +1084,8 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 			if plan.moved > 0 then
 				add(text(wrap(tr("Moved goods are created again at the destination. Their quality and age may not carry over."), 110), AMBER), 2 * LINE_H)
 			end
+			local costs, afford = costLines(plan.moved)
+			for _i, l in ipairs(costs) do add(l, LINE_H) end
 			for _i, b in ipairs(banner()) do add(b, LINE_H) end
 
 			local buttons = { barButton(tr("Back"), function() note:set(nil); view:set("edit") end, { width = 140 }) }
@@ -973,6 +1098,7 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 						note:set({ text = tr("The stock changed. Check the new numbers."), color = AMBER })
 						return
 					end
+					if not costHolds(plan.moved) then return end
 					note:set(nil)
 					outcome:set(nil)
 					confirmed:set({ empty = true })
@@ -982,11 +1108,8 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 							confirmed:set({ empty = true, partial = results })
 							progress:set(#results)
 						end, finish)
-					end, function(summary)
-						outcome:set(summary)
-						view:set("result")
-					end)
-				end, { enabled = commandProblem == nil, primary = true, width = 180 })
+					end, function(summary) finished(summary, src2, dst, slots2.changes) end)
+				end, { enabled = commandProblem == nil and afford, primary = true, width = 180 })
 			end
 			return frame({
 				fit(block({ padding = { 6, 6, 6, 6 } }, vbox(list)), WIN_W - 32, est, bodyHeight()),
@@ -995,6 +1118,240 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 			})
 		end
 
+		-- undo view: the last transfer the other way round -------------------------------------------
+		if view:old() == "undo" and undo.last() then
+			local record = undo.last()
+			local plan = planner.planUndo(record, model.warehouse)
+			local list = {}
+			local est = 12
+			local function add(node, h) list[#list + 1] = node; est = est + h end
+			add(heading(tr("Undo the last transfer?")), LINE_H)
+			if plan.home then
+				add(text(tr("The goods go back to {src}.", { src = plan.home.name }), MUTED), LINE_H)
+			else
+				add(text(tr("{src} is gone, so nothing can go back to it.", { src = record.src.name }), RED), LINE_H)
+			end
+			add(gap(1, 10), 10)
+			for _i, leg in ipairs(plan.legs) do
+				local lines = { text(tr("Back from {dest}", { dest = leg.from and leg.from.name or leg.dst.name }), GREEN), gap(1, 4) }
+				local h = LINE_H + 4
+				for _j, g in ipairs(leg.goods) do
+					local name = model.cargoName(g.cargo)
+					lines[#lines + 1] = withIcon(g.cargo, text(name .. ": " .. tr("{n} of {max}", { n = fmt(g.back), max = fmt(g.units) }),
+						g.back == g.units and WHITE or AMBER))
+					h = h + ICON + 2
+					local why
+					if g.reason == "gone" then why = tr("The rest is no longer in {dest}.", { dest = leg.dst.name })
+					elseif g.reason == "no_room" then why = tr("{src} has no room for the rest.", { src = record.src.name })
+					elseif g.reason == "no_warehouse" and plan.home then why = tr("{dest} is gone.", { dest = leg.dst.name }) end
+					if why then
+						lines[#lines + 1] = text(wrap(why, 96), MUTED)
+						h = h + LINE_H
+					end
+				end
+				add(block({ size = { WIN_W - 60, -1 }, backgroundColor = PANEL, padding = { 8, 10, 8, 10 } }, vbox(lines)), h + 16)
+				add(gap(1, 8), 8)
+			end
+			if #record.slots > 0 then
+				add(text(wrap(tr("Slots that the transfer set to another good go back too, if they are empty by then."), 110), MUTED), 2 * LINE_H)
+			end
+			if record.deleted then
+				add(text(wrap(tr("Goods that the transfer deleted to make room don't come back."), 110), RED), LINE_H)
+			end
+			if plan.moved > 0 then
+				add(text(wrap(tr("Moved goods are created again at the destination. Their quality and age may not carry over."), 110), AMBER), 2 * LINE_H)
+				if record.rate > 0 and model.balance() ~= nil then
+					add(text(tr("Refund: {cost}", { cost = model.money(record.rate * plan.moved) }), GREEN), LINE_H)
+				end
+			end
+			for _i, b in ipairs(banner()) do add(b, LINE_H) end
+			local can = commandProblem == nil and plan.home ~= nil and (plan.moved > 0 or #record.slots > 0)
+			return frame({
+				fit(block({ padding = { 6, 6, 6, 6 } }, vbox(list)), WIN_W - 32, est, bodyHeight()),
+				gap(1, 12),
+				bar(WIN_W - 32, text(""), 200, {
+					barButton(tr("Back"), function() note:set(nil); view:set("edit") end, { width = 140 }),
+					barButton(tr("Undo transfer"), function()
+						-- read everything again: the game kept running
+						local fresh = planner.planUndo(record, model.warehouse)
+						if not planner.sameUndo(fresh, plan) then
+							note:set({ text = tr("The stock changed. Check the new numbers."), color = AMBER })
+							redraw:set(redraw:old() + 1)
+							return
+						end
+						note:set(nil)
+						outcome:set(nil)
+						confirmed:set({ undo = record.src.name })
+						view:set("working")
+						executor.runUndo(fresh, record.slots, function(entity)
+							local m = model.warehouse(entity)
+							return m and m.stockList or nil
+						end, nil, function(results)
+							confirmed:set({ undo = record.src.name, partial = results })
+							progress:set(#results)
+						end, function(summary)
+							executor.settle(summary, record.rate, true, nil, function()
+								-- once: a transfer that came back in part can't be undone again
+								if executor.movedUnits(summary) > 0 or summary.slotsBack.count > 0 then undo.forget() end
+								outcome:set(summary)
+								view:set("result")
+							end)
+						end)
+					end, { enabled = can, primary = true, width = 180 }),
+				}),
+			})
+		end
+
+		-- find view: which warehouses hold a good and have room for it -----------------------------
+		if view:old() == "find" then
+			local chosen = finding:old()
+			local all, totals, cargos = {}, {}, {}
+			for _i, e in ipairs(owned) do
+				local m = model.warehouse(e)
+				if m then
+					all[#all + 1] = m
+					for _j, slot in ipairs(m.slots) do
+						for cargo, n in pairs(slot.counts) do
+							if n > 0 then
+								if totals[cargo] == nil then totals[cargo] = 0; cargos[#cargos + 1] = cargo end
+								totals[cargo] = totals[cargo] + n
+							end
+						end
+					end
+				end
+			end
+			sortByName(cargos, model.cargoName)
+			local cargo = chosen.cargo
+			local goodsRows = {}
+			for _i, c in ipairs(cargos) do
+				if #goodsRows > 0 then goodsRows[#goodsRows + 1] = gap(1, 6) end
+				goodsRows[#goodsRows + 1] = builtin.Button{
+					meta = { class = c == cargo and "primary" or "secondary",
+						styleSheet = style{ size = { RIGHT_W - 40, 56 }, maxSize = { RIGHT_W - 40, 56 } } },
+					content = withIcon(c, vbox({ text(model.cargoName(c)), text(tr("{n} in stock", { n = fmt(totals[c]) }), MUTED) })),
+					onClick = function() finding:set({ cargo = c }) end,
+				}
+			end
+			if #cargos == 0 then goodsRows[1] = text(wrap(tr("Your warehouses hold no goods."), 40), MUTED) end
+
+			local right = {}
+			local rightH = 0
+			if cargo then
+				local rows = {}
+				for _i, m in ipairs(all) do
+					local stock, room = planner.stockOf(m, cargo), planner.roomFor(m, cargo)
+					if stock.all > 0 or room > 0 then rows[#rows + 1] = { m = m, stock = stock, room = room } end
+				end
+				table.sort(rows, function(a, b)
+					if a.stock.all ~= b.stock.all then return a.stock.all > b.stock.all end
+					if a.room ~= b.room then return a.room > b.room end
+					return a.m.entity < b.m.entity
+				end)
+				for _i, r in ipairs(rows) do
+					local e = r.m.entity
+					local line = tr("{n} in stock", { n = fmt(r.stock.all) }) .. " · " .. tr("room for {n}", { n = fmt(r.room) })
+					local texts = { text(r.m.name), text(line, r.stock.all > 0 and GREEN or MUTED) }
+					if r.stock.all > r.stock.movable then
+						texts[3] = text(tr("{n} in shared slots can't be moved", { n = fmt(r.stock.all - r.stock.movable) }), MUTED)
+					end
+					local function pick(side)
+						local copy = { cargo = cargo, from = chosen.from, to = chosen.to }
+						if copy[side] == e then copy[side] = nil else copy[side] = e end
+						if copy.from == copy.to then copy[side == "from" and "to" or "from"] = nil end
+						finding:set(copy)
+					end
+					if #right > 0 then right[#right + 1] = gap(1, 6) end
+					right[#right + 1] = block({ size = { LEFT_W - 20, -1 }, backgroundColor = PANEL, padding = { 8, 10, 8, 10 } }, hbox({
+						block({ size = { LEFT_W - 280, -1 }, middle = true }, vbox(texts)),
+						button(tr("From here"), function() pick("from") end,
+							{ width = 104, middle = true, primary = chosen.from == e, enabled = r.stock.movable > 0 }),
+						gap(6, 1),
+						button(tr("To here"), function() pick("to") end,
+							{ width = 104, middle = true, primary = chosen.to == e, enabled = r.room > 0 }),
+					}))
+					rightH = rightH + 22 + #texts * LINE_H
+				end
+			else
+				right[1] = text(tr("Choose a good to see where it is."), MUTED)
+				rightH = LINE_H
+			end
+			local left = { heading(tr("GOODS")), gap(1, 6), fit(vbox(goodsRows), RIGHT_W, #cargos * WAREHOUSE_ROW_H, bodyHeight() - 60), verticalSpacer() }
+			local col = { heading(tr("WAREHOUSES")), gap(1, 6), fit(vbox(right), LEFT_W, rightH, bodyHeight() - 60), verticalSpacer() }
+			local body = {
+				hbox({ block({ size = { RIGHT_W, -1 } }, vbox(left)), gap(24, 1), block({ size = { LEFT_W, -1 } }, vbox(col)) }),
+			}
+			for _i, b in ipairs(banner()) do body[#body + 1] = b end
+			body[#body + 1] = gap(1, 12)
+			body[#body + 1] = bar(WIN_W - 32, text(cargo and tr("Choose where it comes from, and where it goes if you know.") or "", MUTED), 540, {
+				barButton(tr("Back"), function() note:set(nil); view:set("edit") end, { width = 110 }),
+				barButton(tr("Start transfer"), function()
+					local from = model.warehouse(chosen.from)
+					if from == nil then finding:set({ cargo = cargo }) return end
+					local only = {}
+					for _i, g in ipairs(planner.sourceGoods(from).goods) do
+						if g.cargo ~= cargo then only[g.cargo] = 0 end
+					end
+					source:set(chosen.from)
+					dest:set(chosen.to)
+					amounts:set(only)
+					overwrite:set(nil)
+					copyTo:set(nil)
+					skipped:set({})
+					note:set(nil)
+					view:set("edit")
+				end, { enabled = chosen.from ~= nil, primary = true, width = 170 }),
+			})
+			return frame(body)
+		end
+
+		-- settings view: the same page K247 Control Panel shows -------------------------------------
+		if view:old() == "settings" then
+			local page = panelPage.PAGE
+			local problem = page.problem()
+			local list = { heading(tr("Settings")), gap(1, 10) }
+			if client.ready() then
+				list[#list + 1] = hbox({
+					iconButton("new_window.tga", tr("Open these settings in K247 Control Panel."), function()
+						if not client.open() then log.info("K247 Control Panel did not open") end
+					end),
+					gap(8, 1),
+					block({ size = { 300, -1 }, middle = true }, text("K247 Control Panel", MUTED)),
+				})
+				list[#list + 1] = gap(1, 10)
+			end
+			if problem then
+				list[#list + 1] = text(wrap(problem, 104), AMBER)
+				list[#list + 1] = gap(1, 10)
+			end
+			for _i, group in ipairs(page.groups()) do
+				list[#list + 1] = heading(group.name)
+				list[#list + 1] = gap(1, 4)
+				for _j, setting in ipairs(group.settings) do
+					local values = {}
+					for k, option in ipairs(setting.options) do
+						if k > 1 then values[#values + 1] = gap(4, 1) end
+						values[#values + 1] = button(option.label, function()
+							setting.set(option.value)
+							redraw:set(redraw:old() + 1)
+						end, { width = 90, middle = true, primary = option.value == setting.get(), enabled = problem == nil,
+							tooltip = setting.description })
+					end
+					local children = { block({ size = { WIN_W - 510, -1 }, middle = true }, vbox({
+						text(setting.name, WHITE, setting.description),
+						text(wrap(setting.help, 48), MUTED, setting.description),
+					})) }
+					for _k, v in ipairs(values) do children[#children + 1] = v end
+					list[#list + 1] = block({ size = { WIN_W - 60, -1 }, backgroundColor = PANEL, padding = { 8, 10, 8, 10 } }, hbox(children))
+				end
+			end
+			return frame({
+				block({ size = { WIN_W - 32, -1 }, padding = { 6, 6, 6, 6 } }, vbox(list)),
+				gap(1, 12),
+				bar(WIN_W - 32, text(""), 200, { barButton(tr("Back"), function() note:set(nil); view:set("edit") end, { width = 140 }) }),
+			})
+		end
+
+		local editHeight = bodyHeight() - BUTTON_H - 10 -- without the row of buttons at the top
 		-- edit view: left column -----------------------------------------------------------------
 		local left = {}
 		if src == nil then
@@ -1011,7 +1368,7 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 			left[#left + 1] = fit(warehouseList(entities, function(e) source:set(e); amounts:set({}) end, function(m)
 				local n = #planner.sourceGoods(m).goods
 				return tr("{n} good(s) that can move", { n = n })
-			end, LEFT_W - 40), LEFT_W, #entities * WAREHOUSE_ROW_H, bodyHeight() - 130)
+			end, LEFT_W - 40), LEFT_W, #entities * WAREHOUSE_ROW_H, editHeight - 130)
 		else
 			local goods = planner.sourceGoods(src)
 			local list = {}
@@ -1033,7 +1390,9 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 			end
 
 			left[#left + 1] = hbox({
-				block({ size = { LEFT_W - 270, -1 } }, vbox({ text(tr("FROM"), AMBER), text(src.name) })),
+				-- 15 more than the numbers say: the row below has two button frames (measured in the game),
+				-- so the right edges line up
+				block({ size = { LEFT_W - 255, -1 } }, vbox({ text(tr("FROM"), AMBER), text(src.name) })),
 				button(tr("Empty This Warehouse"), function()
 					picking:set(nil)
 					note:set(nil)
@@ -1114,7 +1473,7 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 				goodRows[#goodRows + 1] = text(wrap(tr("{n} {good} sit in a shared slot. The mod can't move goods from shared slots.",
 					{ n = fmt(s.n), good = model.cargoName(s.cargo) }), WRAP), MUTED)
 			end
-			left[#left + 1] = fit(vbox(goodRows), LEFT_W, goodsH + #stuck * 2 * LINE_H, bodyHeight() - 104)
+			left[#left + 1] = fit(vbox(goodRows), LEFT_W, goodsH + #stuck * 2 * LINE_H, editHeight - 104)
 
 			rows.plan = plan
 			rows.requests = requests
@@ -1187,7 +1546,7 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 			right[#right + 1] = heading(tr("SLOTS IN {dest}", { dest = dst.name }))
 			right[#right + 1] = gap(1, 6)
 			local summary, summaryH = slotSummary(dst, RIGHT_W - 24, slotPlan.changes)
-			right[#right + 1] = fit(summary, RIGHT_W, summaryH, bodyHeight() - 218 - noteH)
+			right[#right + 1] = fit(summary, RIGHT_W, summaryH, editHeight - 218 - noteH)
 		else
 			right[#right + 1] = button(picking:old() == "dest" and tr("Picking: click a warehouse (click here to stop)") or tr("Pick on map"),
 				function() picking:set(picking:old() == "dest" and nil or "dest"); note:set(nil) end, { width = RIGHT_W - 12 })
@@ -1203,7 +1562,7 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 				dest:set(e)
 				picking:set(nil)
 				note:set(nil)
-			end, describe, RIGHT_W - 24), RIGHT_W, #entities * WAREHOUSE_ROW_H, bodyHeight() - 118)
+			end, describe, RIGHT_W - 24), RIGHT_W, #entities * WAREHOUSE_ROW_H, editHeight - 118)
 		end
 
 		left[#left + 1] = verticalSpacer()
@@ -1218,8 +1577,15 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 		elseif src and dst then
 			summaryText = tr("Nothing selected")
 		end
+		local footerLines = { text(summaryText, MUTED) }
+		if plan then
+			local units = 0
+			for _i, g in ipairs(plan.goods) do units = units + g.moved end
+			local cost = costOf(units)
+			if cost > 0 then footerLines[2] = text(tr("Cost: {cost}", { cost = model.money(cost) }), MUTED) end
+		end
 		local canReview = commandProblem == nil and plan ~= nil and (#plan.goods > 0 or #slotPlan.changes > 0)
-		local footer = bar(WIN_W - 32, text(summaryText, MUTED), 420, {
+		local footer = bar(WIN_W - 32, vbox(footerLines), 420, {
 			barButton(tr("Cancel"), closeWindow, { width = 140 }),
 			barButton(tr("Review transfer"), function()
 				confirmed:set({ plan = plan, requests = rows.requests, slots = slotPlan })
@@ -1230,7 +1596,26 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 				tooltip = (not canReview and commandProblem) and tr(COMMAND_PROBLEMS[commandProblem] or commandProblem) or nil }),
 		})
 
+		local tools = bar(WIN_W - 32, hbox({
+			button(tr("Find a Good"), function()
+				picking:set(nil)
+				note:set(nil)
+				finding:set({})
+				view:set("find")
+			end, { width = 220, tooltip = tr("See which of your warehouses hold a good, and which have room for it.") }),
+			gap(BUTTON_GAP, 1),
+			button(tr("Undo Last Transfer"), openUndo, { width = 220, enabled = undo.last() ~= nil,
+				tooltip = tr("Bring the goods of your last transfer back. Loading a game forgets it.") }),
+		}), 480, {
+			barButton(tr("Settings"), function()
+				picking:set(nil)
+				note:set(nil)
+				view:set("settings")
+			end, { width = 140 }),
+		})
 		local body = {
+			tools,
+			gap(1, 10),
 			hbox({
 				block({ size = { LEFT_W, -1 } }, vbox(left)),
 				gap(24, 1),

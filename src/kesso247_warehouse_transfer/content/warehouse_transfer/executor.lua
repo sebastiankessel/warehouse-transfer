@@ -15,6 +15,7 @@
 --   deps.countAll(stockList, stockId) -> units or nil
 --   deps.fixed(stockList, stockId) -> cargo id or nil
 --   deps.balance() -> money or nil
+--   deps.makeBooking(amount) -> cmd: adds an amount to the player's money (negative: takes it)
 --   deps.makeLogEntry(entity, entries) -> cmd or nil         (api.cmd.makeJournalLogEntryCmd, optional)
 --   deps.logEntries(entity, name) -> number of entries of a logbook entry (optional, 0 if none)
 --   deps.gameTime() -> game time in ms (optional; a 0 start and its first amount need different times)
@@ -66,6 +67,14 @@ function executor.gameDeps()
 		countAll = model.countAll,
 		fixed = model.fixedNow,
 		balance = model.balance,
+		-- the same command as the money field of the game's own bar (gui/game_bar/game_bar.tl)
+		makeBooking = function(amount)
+			local entry = api.type.JournalEntry.new()
+			entry.amount = amount
+			entry.time = -1
+			entry.category.type = api.type.JournalEntry.Type.OTHER
+			return api.cmd.makeJournalBookAssetCmd(api.engine.util.getPlayer(), entry)
+		end,
 		makeLogEntry = (api.cmd.makeJournalLogEntryCmd ~= nil) and function(entity, entries)
 			return api.cmd.makeJournalLogEntryCmd(entity, entries)
 		end or nil,
@@ -176,6 +185,10 @@ local function moveGood(g, src, dst, deps, done)
 					end
 					if not ok then nextStep(false, "lock_" .. tostring(problem)) return end
 					if deps.fixed(dst.stockList, c.stockId) ~= cargo then nextStep(false, "lock_no_effect") return end
+					if wipe == nil or wipe.deleted == 0 then -- the slot was empty: an undo can set it back
+						result.locked = result.locked or {}
+						result.locked[#result.locked + 1] = { stockId = c.stockId, from = wipe and wipe.cargo or nil }
+					end
 					if wipe then
 						log.info("deleted " .. tostring(wipe.deleted) .. " of cargo " .. tostring(wipe.cargo) .. " in slot " .. c.stockId
 							.. " to make room for cargo " .. tostring(cargo))
@@ -376,8 +389,9 @@ end
 
 --- Runs the whole plan. `onProgress(results)` after each good, `onDone(summary)` at the end, with
 -- summary = { results, moneyBefore, moneyAfter }. `sourceStart`: when the source's totals were started
--- by an earlier run of the same transfer (runAll); returned as summary.sourceStart.
-function executor.run(plan, src, dst, deps, onProgress, onDone, sourceStart)
+-- by an earlier run of the same transfer (runAll); returned as summary.sourceStart. `destStart` is the
+-- same for the destination (runUndo).
+function executor.run(plan, src, dst, deps, onProgress, onDone, sourceStart, destStart)
 	deps = deps or executor.gameDeps()
 	local results = {}
 	local summary = { results = results, moneyBefore = deps.balance() }
@@ -393,7 +407,7 @@ function executor.run(plan, src, dst, deps, onProgress, onDone, sourceStart)
 		end
 	end
 
-	local started = { source = sourceStart } -- side -> game time of its 0 start (startCounters)
+	local started = { source = sourceStart, destination = destStart } -- side -> game time of its 0 start (startCounters)
 	local i = 0
 	local function nextGood()
 		i = i + 1
@@ -401,6 +415,7 @@ function executor.run(plan, src, dst, deps, onProgress, onDone, sourceStart)
 		if g == nil then
 			summary.moneyAfter = deps.balance()
 			summary.sourceStart = started.source
+			summary.destStart = started.destination
 			local parts = {}
 			for _j, r in ipairs(results) do
 				parts[#parts + 1] = string.format("cargo %s %s", tostring(r.cargo),
@@ -523,6 +538,90 @@ function executor.runWithSlots(changes, dst, deps, run, onDone)
 			summary.slots = { ok = moved, count = moved and #done or 0, notRestored = {} }
 			if moved then onDone(summary) else restore(summary) end
 		end)
+	end)
+end
+
+--- The units a run really moved.
+function executor.movedUnits(summary)
+	local units = 0
+	for _i, r in ipairs(summary.results) do if r.ok then units = units + (r.moved or 0) end end
+	return units
+end
+
+--- Books money for the units a run moved: `rate` per unit, taken from the player, or given back with
+-- `refund`. Unlimited money (no balance) books nothing. `done(summary)` with summary.paid (or
+-- summary.refund) = { rate, units, amount, ok, problem } when there was something to book.
+function executor.settle(summary, rate, refund, deps, done)
+	local units = executor.movedUnits(summary)
+	if rate <= 0 or units <= 0 then done(summary) return end
+	deps = deps or executor.gameDeps()
+	if deps.balance() == nil then done(summary) return end
+	local entry = { rate = rate, units = units, amount = rate * units }
+	summary[refund and "refund" or "paid"] = entry
+	send(deps, function() return deps.makeBooking(refund and entry.amount or -entry.amount) end, function(ok, problem)
+		entry.ok, entry.problem = ok, problem
+		log.info(string.format("%s %d for %d units: %s", refund and "refund" or "cost", entry.amount, units,
+			ok and "booked" or tostring(problem)))
+		done(summary)
+	end)
+end
+
+--- Undoes a transfer: brings the goods back (planner.planUndo), then sets the empty slots it had
+-- changed (`slots` of the undo.lua record) back. `stockListOf(entity)` -> stock list, nil when the
+-- warehouse is gone. `onDone({ results, slotsBack = { count, kept = { slot, ... } } })`; kept = slots that
+-- hold goods, were changed since, or that the game refused. Each result has src and dst names.
+function executor.runUndo(plan, slots, stockListOf, deps, onProgress, onDone)
+	deps = deps or executor.gameDeps()
+	local all = {}
+	local steps = {}
+	local destStart
+	for _i, leg in ipairs(plan.legs) do
+		if leg.plan.moving > 0 then
+			steps[#steps + 1] = function(nextStep)
+				local before = #all
+				local function collect(results)
+					for j = #all - before + 1, #results do
+						results[j].src = { entity = leg.from.entity, name = leg.from.name }
+						results[j].dst = { entity = plan.home.entity, name = plan.home.name }
+						all[#all + 1] = results[j]
+					end
+				end
+				executor.run(leg.plan, leg.from, plan.home, deps, function(results)
+					collect(results)
+					if onProgress then onProgress(all) end
+				end, function(summary)
+					collect(summary.results)
+					destStart = summary.destStart
+					nextStep(true)
+				end, nil, destStart)
+			end
+		end
+	end
+	local back = { count = 0, kept = {} }
+	for i = #slots, 1, -1 do
+		local s = slots[i]
+		steps[#steps + 1] = function(nextStep)
+			local stockList = stockListOf(s.entity)
+			if stockList == nil then nextStep(true) return end
+			if deps.fixed(stockList, s.stockId) ~= s.to then
+				back.kept[#back.kept + 1] = s
+				nextStep(true)
+				return
+			end
+			setSlot(deps, stockList, s.stockId, s.from, function(problem)
+				if problem then
+					back.kept[#back.kept + 1] = s
+					log.info(string.format("undo: slot %d of %s keeps its good: %s", s.stockId, tostring(s.name), problem))
+				else
+					back.count = back.count + 1
+				end
+				nextStep(true)
+			end)
+		end
+	end
+	chain(steps, function(ok, problem)
+		if not ok then log.info("undo stopped: " .. tostring(problem)) end
+		onDone({ results = all, slotsBack = back })
 	end)
 end
 
