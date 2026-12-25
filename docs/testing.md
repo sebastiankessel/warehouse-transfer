@@ -203,3 +203,35 @@ Empty This Warehouse:
 - [ ] Y5. Do Y1 while paused, then unpause: the Warehouse tab's Incoming and Outgoing show the amounts, also
       for a good that went to two warehouses.
 - [ ] Y6. The new buttons and both new views fit inside the window, with nothing cut off.
+
+## Revision 38 checks (version 2.0.0)
+
+New: the transfer cost, Undo Last Transfer and Find a Good. Use a copy of a save. Revision 37 is the same
+with the new texts in English only.
+
+Transfer cost (the money command has not run in the game yet):
+- [ ] C1. Settings, Free: a transfer costs nothing and no view mentions a cost.
+- [ ] C2. Settings, $100, then a transfer: the review shows the cost, and the money drops by that amount.
+      Look in which row of the Finances window it appears (booked as "Other").
+- [ ] C3. A transfer that costs more than you have: red lines in the review, and Transfer is off.
+- [ ] C4. Save, load: the price is still set. Another save has its own.
+- [ ] C5. With unlimited money, no cost shows and nothing is paid.
+- [ ] C6. With K247 Control Panel: Warehouse Transfer is in its list, a price set there shows in this window and
+      the other way round, and the small icon in Settings opens that page.
+- [ ] C7. Without K247 Control Panel: Settings works and has no such icon.
+
+Undo:
+- [ ] D1. Transfer, then Undo: the goods are back in the source, and an empty slot the transfer set is as before.
+- [ ] D2. The same with a cost: the refund is the full amount.
+- [ ] D3. Let a truck load some of the goods first: the review says what comes back, and only that is refunded.
+- [ ] D4. Empty a warehouse into two others, then Undo: everything comes back from both.
+- [ ] D5. Load a save: Undo Last Transfer is off.
+
+Find a Good:
+- [ ] E1. The amounts and the room match the warehouses' own windows.
+- [ ] E2. From here, To here, Start transfer: only that good is selected, with both warehouses set.
+
+Look:
+- [ ] F1. The row of buttons at the top fits, and the window is not taller than the screen with many goods.
+- [ ] F2. Empty This Warehouse and Clear end at the same right edge.
+- [ ] F3. German or French: no button text is cut off.

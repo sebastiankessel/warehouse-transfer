@@ -180,7 +180,7 @@ describe("strings.json", function()
 		for _, lang in ipairs({ "es", "de", "zh_CN" }) do
 			local description = info.localization[lang].description
 			for _, key in ipairs({ "Transfer Stock to Another Warehouse", "Transfer", "All", "All goods", "Pick on map", "Transfer what fits",
-				"Empty This Warehouse", "Copy Slot Setup", "Skip" }) do
+				"Empty This Warehouse", "Copy Slot Setup", "Skip", "Find a Good", "Undo Last Transfer", "Settings", "Transfer cost" }) do
 				assert.truthy(description:find(strings[lang][key], 1, true), lang .. " description lacks: " .. strings[lang][key])
 				if key ~= "All" and key ~= "Transfer" then
 					assert.falsy(description:find(key, 1, true), lang .. " description has the English: " .. key)
