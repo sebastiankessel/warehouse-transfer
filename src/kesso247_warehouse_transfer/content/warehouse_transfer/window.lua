@@ -299,22 +299,6 @@ local function withIcon(cargo, child)
 	return hbox({ cargoIcon(cargo), gap(8, 1), child })
 end
 
---- The game's button with an icon of this mod in place of a text.
-local function iconButton(file, tooltip, onClick)
-	return builtin.Button{
-		meta = { class = "secondary", tooltip = tooltip },
-		content = builtin.ImageView{
-			path = MOD .. "::/warehouse_transfer/" .. file,
-			scaling = builtin.type.ImageViewScaling.AutoFit,
-			meta = { styleSheet = style{ size = { 16, 16 }, maxSize = { 16, 16 }, color = WHITE } },
-		},
-		onClick = function()
-			local ok, err = pcall(onClick)
-			if not ok then log.info("button " .. file .. " failed: " .. tostring(err)) end
-		end,
-	}
-end
-
 -- the window ----------------------------------------------------------------------------------------
 
 local WAREHOUSE_ROW_H = 62 -- a button of the warehouse list and the gap under it
@@ -1304,21 +1288,11 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 			return frame(body)
 		end
 
-		-- settings view: the same page K247 Control Panel shows -------------------------------------
+		-- settings view, for games without K247 Control Panel: the same page it shows -------------------------------------
 		if view:old() == "settings" then
 			local page = panelPage.PAGE
 			local problem = page.problem()
 			local list = { heading(tr("Settings")), gap(1, 10) }
-			if client.ready() then
-				list[#list + 1] = hbox({
-					iconButton("new_window.tga", tr("Open these settings in K247 Control Panel."), function()
-						if not client.open() then log.info("K247 Control Panel did not open") end
-					end),
-					gap(8, 1),
-					block({ size = { 300, -1 }, middle = true }, text("K247 Control Panel", MUTED)),
-				})
-				list[#list + 1] = gap(1, 10)
-			end
 			if problem then
 				list[#list + 1] = text(wrap(problem, 104), AMBER)
 				list[#list + 1] = gap(1, 10)
@@ -1608,6 +1582,8 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 				tooltip = tr("Bring the goods of your last transfer back. Loading a game forgets it.") }),
 		}), 480, {
 			barButton(tr("Settings"), function()
+				-- K247 Control Panel, when it runs, opens at once on this mod's page; this window stays as it is
+				if client.open() then return end
 				picking:set(nil)
 				note:set(nil)
 				view:set("settings")

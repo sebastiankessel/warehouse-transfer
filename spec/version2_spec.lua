@@ -169,7 +169,7 @@ describe("settings", function()
 		has(click(inst, "Back"), "MOVE GOODS FROM")
 	end)
 
-	it("hands K247 Control Panel the same page, and opens it from the window", function()
+	it("hands K247 Control Panel the same page, and opens it straight from the Settings button", function()
 		api.engine.config = { getModParams = function() return { kesso247_control_panel = {} } end }
 		local hub = ug_require("::/gui/main/react.lua").k247ControlPanel
 		local page = hub.pages[MOD_ID]
@@ -182,11 +182,13 @@ describe("settings", function()
 		local asked
 		hub.panel = { api = 1, ready = true, open = function(id) asked = id return true end }
 		local inst = open()
-		has(click(inst, "Settings"), "K247 Control Panel")
-		for _i, n in ipairs(mock.nodes(inst.tree)) do
-			if n.kind == "Button" and n.props.content.kind == "ImageView" then n.props.onClick() end
-		end
+		local t = click(inst, "Settings")
 		assert.equal(MOD_ID, asked)
+		has(t, "MOVE GOODS FROM") -- no settings view in between
+		hasNot(t, "Transfer cost")
+		-- a panel that can't open leaves the mod's own settings
+		hub.panel.open = function() error("broken") end
+		has(click(inst, "Settings"), "Transfer cost")
 	end)
 end)
 

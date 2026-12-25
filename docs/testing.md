@@ -217,8 +217,10 @@ Transfer cost (the money command has not run in the game yet):
 - [ ] C4. Save, load: the price is still set. Another save has its own.
 - [ ] C5. With unlimited money, no cost shows and nothing is paid.
 - [ ] C6. With K247 Control Panel: Warehouse Transfer is in its list, a price set there shows in this window and
-      the other way round, and the small icon in Settings opens that page.
-- [ ] C7. Without K247 Control Panel: Settings works and has no such icon.
+      the other way round.
+- [ ] C7. With K247 Control Panel (revision 39): the Settings button opens it at once on this mod's page, in front
+      of this window, also when it was already open. This window stays on the transfer.
+- [ ] C8. Without K247 Control Panel: the Settings button opens this mod's own settings.
 
 Undo:
 - [ ] D1. Transfer, then Undo: the goods are back in the source, and an empty slot the transfer set is as before.
