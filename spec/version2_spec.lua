@@ -351,6 +351,28 @@ describe("find a good", function()
 		assert.equal(600, stock(100, 0, GRAIN))
 	end)
 
+	it("keeps both warehouses in the transfer after Back too", function()
+		local inst = open()
+		click(inst, "Find a Good")
+		click(inst, "Fuel")
+		click(inst, "From here")
+		local last
+		for _i, n in ipairs(mock.nodes(inst.tree)) do
+			if n.kind == "Button" and mock.texts(n) == "To here" then last = n end
+		end
+		last.props.onClick()
+		inst.render()
+		assert.equal("primary", mock.button(inst.tree, "From here").props.meta.class)
+		local t = click(inst, "Back")
+		has(t, "SLOTS IN South")
+		has(t, "Not moving.") -- Grain
+		hasNot(t, "MOVE GOODS FROM")
+		-- and shows them again
+		click(inst, "Find a Good")
+		click(inst, "Fuel")
+		assert.equal("primary", mock.button(inst.tree, "From here").props.meta.class)
+	end)
+
 	it("counts goods in shared slots, which can't move", function()
 		mock.warehouse(400, "Shared", { { mixed = true, holds = { COAL }, n = { [COAL] = 40 } } })
 		local inst = open()

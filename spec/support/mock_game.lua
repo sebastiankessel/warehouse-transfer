@@ -193,7 +193,8 @@ function react.useState(initial)
 	local i = current.index
 	if current.states[i] == nil then current.states[i] = { value = initial } end
 	local cell = current.states[i]
-	return { old = function() return cell.value end, set = function(_, v) cell.value = v end }
+	local drawn = cell.value -- as the game's own code expects: old() is the value of the last draw, also after a set
+	return { old = function() return drawn end, set = function(_, v) cell.value = v end }
 end
 function react.useSelfRef()
 	current.index = current.index + 1

@@ -551,7 +551,7 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 	local copyTo = react.useState(nil) -- the destination that gets the source's slot setup with the transfer
 	local skipped = react.useState({}) -- warehouse entity -> true: not used to empty the source
 	local sized = react.useRef and react.useRef(nil) or nil -- { view, steps }: the view measured for the log
-	local finding = react.useState({}) -- { cargo, from, to }: what is chosen in Find a Good
+	local finding = react.useState({}) -- { cargo }: the good chosen in Find a Good; its warehouses are source and dest
 	local redraw = react.useState(0)
 	-- what this draw shows of the settings and the money: { revision, cost, afford }
 	local shown = react.useRef and react.useRef(nil) or nil
@@ -1206,6 +1206,15 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 			end
 			sortByName(cargos, model.cargoName)
 			local cargo = chosen.cargo
+			-- the amounts for moving all of this good and nothing else
+			local function onlyGood(m, c)
+				local only = {}
+				for _i, g in ipairs(planner.sourceGoods(m).goods) do
+					if g.cargo ~= c then only[g.cargo] = 0 end
+				end
+				return only
+			end
+			local canStart = cargo ~= nil and src ~= nil and planner.stockOf(src, cargo).movable > 0
 			local goodsRows = {}
 			for _i, c in ipairs(cargos) do
 				if #goodsRows > 0 then goodsRows[#goodsRows + 1] = gap(1, 6) end
@@ -1238,20 +1247,31 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 					if r.stock.all > r.stock.movable then
 						texts[3] = text(tr("{n} in shared slots can't be moved", { n = fmt(r.stock.all - r.stock.movable) }), MUTED)
 					end
+					-- a pick is the transfer's own warehouse at once, so it is there however the player leaves this view
 					local function pick(side)
-						local copy = { cargo = cargo, from = chosen.from, to = chosen.to }
-						if copy[side] == e then copy[side] = nil else copy[side] = e end
-						if copy.from == copy.to then copy[side == "from" and "to" or "from"] = nil end
-						finding:set(copy)
+						local mine, other = source, dest
+						if side == "to" then mine, other = dest, source end
+						if mine:old() == e then
+							mine:set(nil)
+						else
+							mine:set(e)
+							if other:old() == e then other:set(nil) end
+							if side == "from" then amounts:set(onlyGood(r.m, cargo)) end
+						end
+						overwrite:set(nil)
+						copyTo:set(nil)
+						skipped:set({})
+						note:set(nil)
+						log.info("find a good: " .. side .. " " .. tostring(e))
 					end
 					if #right > 0 then right[#right + 1] = gap(1, 6) end
 					right[#right + 1] = block({ size = { LEFT_W - 20, -1 }, backgroundColor = PANEL, padding = { 8, 10, 8, 10 } }, hbox({
 						block({ size = { LEFT_W - 280, -1 }, middle = true }, vbox(texts)),
 						button(tr("From here"), function() pick("from") end,
-							{ width = 104, middle = true, primary = chosen.from == e, enabled = r.stock.movable > 0 }),
+							{ width = 104, middle = true, primary = srcEntity == e, enabled = r.stock.movable > 0 }),
 						gap(6, 1),
 						button(tr("To here"), function() pick("to") end,
-							{ width = 104, middle = true, primary = chosen.to == e, enabled = r.room > 0 }),
+							{ width = 104, middle = true, primary = dstEntity == e, enabled = r.room > 0 }),
 					}))
 					rightH = rightH + 22 + #texts * LINE_H
 				end
@@ -1269,21 +1289,14 @@ local TransferContent = react.RegisterRecipe("Kesso247WarehouseTransferContent",
 			body[#body + 1] = bar(WIN_W - 32, text(cargo and tr("Choose where it comes from, and where it goes if you know.") or "", MUTED), 540, {
 				barButton(tr("Back"), function() note:set(nil); view:set("edit") end, { width = 110 }),
 				barButton(tr("Start transfer"), function()
-					local from = model.warehouse(chosen.from)
-					if from == nil then finding:set({ cargo = cargo }) return end
-					local only = {}
-					for _i, g in ipairs(planner.sourceGoods(from).goods) do
-						if g.cargo ~= cargo then only[g.cargo] = 0 end
-					end
-					source:set(chosen.from)
-					dest:set(chosen.to)
-					amounts:set(only)
+					amounts:set(onlyGood(src, cargo))
 					overwrite:set(nil)
 					copyTo:set(nil)
 					skipped:set({})
 					note:set(nil)
 					view:set("edit")
-				end, { enabled = chosen.from ~= nil, primary = true, width = 170 }),
+					log.info("find a good: start from " .. tostring(srcEntity) .. " to " .. tostring(dstEntity))
+				end, { enabled = canStart, primary = true, width = 170 }),
 			})
 			return frame(body)
 		end
